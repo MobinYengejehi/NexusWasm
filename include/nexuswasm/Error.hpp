@@ -57,7 +57,10 @@ namespace nexus
         AsyncOperationNotReady,
         AsyncResultAlreadyTaken,
 
-        AsyncHostFunctionDefinitionFailed
+        AsyncHostFunctionDefinitionFailed,
+
+        UnsupportedMemoryType,
+        ImportMemoryTypeMismatch
     };
 
     class Error final

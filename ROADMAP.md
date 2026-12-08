@@ -42,9 +42,9 @@ Wrap Wasmtime's native async execution model, including asynchronous exported ca
 
 ## Runtime semantics
 
-### ⏳ 08 — Memory Models & Standard Memory Linking
+### 🚧 08 — Memory Models & Standard Memory Linking
 
-Formalize isolated memories vs a shared address-space model using standard WebAssembly Memory objects.
+Formalize isolated memories vs a shared address-space model using standard WebAssembly Memory objects. The implementation and regression suite are prepared; Phase 08 is active until the acceptance build and tests pass.
 
 Target:
 

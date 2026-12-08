@@ -3,6 +3,8 @@
 #ifndef NEXUSWASM_MODULE_METADATA_HEADER
 #define NEXUSWASM_MODULE_METADATA_HEADER
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,6 +18,15 @@ namespace nexus::detail
         std::vector<wasm_valkind_t> results;
     };
 
+    struct MemoryType final
+    {
+        std::uint64_t                minimum = 0;
+        std::optional<std::uint64_t> maximum;
+        std::uint8_t                 pageSizeLog2 = 0;
+        bool                         is64 = false;
+        bool                         shared = false;
+    };
+
     struct ModuleImportInfo final
     {
         std::string module;
@@ -24,6 +35,7 @@ namespace nexus::detail
         wasm_externkind_t kind{};
 
         FunctionSignature functionSignature;
+        MemoryType        memoryType;
     };
 
     struct ModuleExportInfo final
@@ -33,6 +45,7 @@ namespace nexus::detail
         wasm_externkind_t kind{};
 
         FunctionSignature functionSignature;
+        MemoryType        memoryType;
     };
 
     struct ModuleMetadata final

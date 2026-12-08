@@ -32,6 +32,48 @@ namespace nexus::detail
                 return "unknown";
             }
         }
+
+        bool IsStandardMemory32(const MemoryType& type) noexcept
+        {
+            return !type.is64 && !type.shared && type.pageSizeLog2 == 16;
+        }
+
+        bool MemoryLimitsMatch(
+            const MemoryType& expected,
+            const MemoryType& provided
+        ) noexcept
+        {
+            return (
+                provided.minimum >= expected.minimum &&
+                (
+                    !expected.maximum ||
+                    (
+                        provided.maximum && *provided.maximum <= *expected.maximum
+                    )
+                )
+            );
+        }
+
+        std::string FormatMemoryType(const MemoryType& type)
+        {
+            std::ostringstream stream;
+            stream << (type.is64 ? "memory64" : "memory32")
+                   << (type.shared ? " shared" : " non-shared")
+                   << " min=" << type.minimum << " max=";
+
+            if (type.maximum)
+            {
+                stream << *type.maximum;
+            }
+            else
+            {
+                stream << "none";
+            }
+
+            stream << " page-size-log2=" << static_cast<unsigned>(type.pageSizeLog2);
+
+            return stream.str();
+        }
     }
 
     Result<void> ModuleGraph::AddModule(
@@ -143,7 +185,38 @@ namespace nexus::detail
         {
             node.dependencies.clear();
 
-            const auto& imports = node.module.m_pState->metadata.imports;
+            const auto& metadata = node.module.m_pState->metadata;
+            for (const auto& exported : metadata.exports)
+            {
+                if (domain->HasAsyncHostFunction(node.moduleNamespace, exported.name))
+                {
+                    return Error{
+                        ErrorCode::LinkerDefinitionFailed,
+                        "Module export conflicts with an existing async host binding: '" +
+                        node.moduleNamespace + "." + exported.name + "'."
+                    };
+                }
+            }
+
+            const auto& imports = metadata.imports;
+            const auto  memoryImportCount = std::count_if(
+                imports.begin(),
+                imports.end(),
+                [](const ModuleImportInfo& info)
+                {
+                    return info.kind == WASM_EXTERN_MEMORY;
+                }
+            );
+
+            if (memoryImportCount > 1)
+            {
+                return Error{
+                    ErrorCode::UnsupportedMemoryType,
+                    "Module '" + node.moduleNamespace +
+                    "' imports multiple memories; advanced multi-memory linking is deferred."
+                };
+            }
+
             for (const auto& import : imports)
             {
                 const auto providerIt = m_mIndex.find(import.module);
@@ -189,7 +262,7 @@ namespace nexus::detail
                 const std::size_t providerIndex = providerIt->second;
                 const Node&       provider = m_vNodes[providerIndex];
 
-                if (import.kind != WASM_EXTERN_FUNC)
+                if (import.kind != WASM_EXTERN_FUNC && import.kind != WASM_EXTERN_MEMORY)
                 {
                     return Error{
                         ErrorCode::UnsupportedDirectImportKind,
@@ -202,8 +275,8 @@ namespace nexus::detail
                             import.module +
                             "." +
                             import.name +
-                            "', but Phase 06 direct module linking "
-                            "currently supports function imports only."
+                            "', but direct module linking currently supports "
+                            "function and standard memory32 imports only."
                         )
                     };
                 }
@@ -227,14 +300,15 @@ namespace nexus::detail
                     };
                 }
 
-                if (exported->kind != WASM_EXTERN_FUNC)
+                if (exported->kind != import.kind)
                 {
                     return Error{
                         ErrorCode::ImportKindMismatch,
                         (
                             "Module '" +
                             node.moduleNamespace +
-                            "' requires function '" +
+                            "' requires " +
+                            ExternalKindName(import.kind) + " '" +
                             import.module +
                             "." +
                             import.name +
@@ -245,7 +319,34 @@ namespace nexus::detail
                     };
                 }
 
-                if (
+                if (import.kind == WASM_EXTERN_MEMORY)
+                {
+                    const auto&       expected = import.memoryType;
+                    const auto&       provided = exported->memoryType;
+                    const std::string symbol = import.module + "." + import.name;
+
+                    if (!IsStandardMemory32(expected) || !IsStandardMemory32(provided))
+                    {
+                        return Error{
+                            ErrorCode::UnsupportedMemoryType,
+                            "Unsupported memory type for '" + symbol +
+                            "': expected " + FormatMemoryType(expected) +
+                            ", provided " + FormatMemoryType(provided) +
+                            ". Phase 08 supports non-shared memory32 with 64 KiB pages."
+                        };
+                    }
+
+                    if (!MemoryLimitsMatch(expected, provided))
+                    {
+                        return Error{
+                            ErrorCode::ImportMemoryTypeMismatch,
+                            "Memory import mismatch in module '" + node.moduleNamespace +
+                            "' for '" + symbol + "': expected " + FormatMemoryType(expected) +
+                            ", provided " + FormatMemoryType(provided) + "."
+                        };
+                    }
+                }
+                else if (
                     IsSimpleFunctionSignature(import.functionSignature) &&
                     IsSimpleFunctionSignature(exported->functionSignature) &&
                     !FunctionSignatureEqual(import.functionSignature, exported->functionSignature)

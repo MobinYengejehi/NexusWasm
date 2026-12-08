@@ -243,3 +243,56 @@ add_test(
     COMMAND
         nexuswasm_async_tests
 )
+
+# ------------------------------------------------------------
+# Standard memory linking tests
+# ------------------------------------------------------------
+
+add_executable(
+    nexuswasm_memory_tests
+
+    MemoryTests.cpp
+    TestWat.cpp
+)
+
+target_include_directories(
+    nexuswasm_memory_tests
+
+    PRIVATE
+
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
+target_compile_definitions(
+    nexuswasm_memory_tests
+    PRIVATE
+    NEXUSWASM_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/memory"
+)
+
+target_link_libraries(
+    nexuswasm_memory_tests
+
+    PRIVATE
+
+    NexusWasm::NexusWasm
+
+    # Used only by TestWat.cpp for wasmtime_wat2wasm().
+    NexusWasm::Wasmtime
+)
+
+target_compile_features(nexuswasm_memory_tests PRIVATE cxx_std_17)
+
+set_target_properties(
+    nexuswasm_memory_tests
+
+    PROPERTIES
+
+    CXX_EXTENSIONS OFF
+
+    RUNTIME_OUTPUT_DIRECTORY
+        "${CMAKE_BINARY_DIR}/bin"
+)
+
+nexuswasm_enable_warnings(nexuswasm_memory_tests)
+
+add_test(NAME nexuswasm.memory COMMAND nexuswasm_memory_tests)

@@ -51,6 +51,26 @@ namespace nexus::detail
             return result;
         }
 
+        MemoryType ReadMemoryType(const wasm_externtype_t* type)
+        {
+            const wasm_memorytype_t* memoryType = wasm_externtype_as_memorytype_const(type);
+
+            MemoryType result;
+            result.minimum = wasmtime_memorytype_minimum(memoryType);
+
+            std::uint64_t maximum = 0;
+            if (wasmtime_memorytype_maximum(memoryType, &maximum))
+            {
+                result.maximum = maximum;
+            }
+
+            result.pageSizeLog2 = wasmtime_memorytype_page_size_log2(memoryType);
+            result.is64 = wasmtime_memorytype_is64(memoryType);
+            result.shared = wasmtime_memorytype_isshared(memoryType);
+
+            return result;
+        }
+
         const char* ValueKindName(const wasm_valkind_t kind)
         {
             switch (kind)
@@ -118,6 +138,10 @@ namespace nexus::detail
             {
                 info.functionSignature = ReadFunctionSignature(externalType);
             }
+            else if (info.kind == WASM_EXTERN_MEMORY)
+            {
+                info.memoryType = ReadMemoryType(externalType);
+            }
 
             metadata.imports.push_back(std::move(info));
         }
@@ -151,6 +175,10 @@ namespace nexus::detail
             if (info.kind == WASM_EXTERN_FUNC)
             {
                 info.functionSignature = ReadFunctionSignature(externalType);
+            }
+            else if (info.kind == WASM_EXTERN_MEMORY)
+            {
+                info.memoryType = ReadMemoryType(externalType);
             }
 
             metadata.exports.push_back(std::move(info));

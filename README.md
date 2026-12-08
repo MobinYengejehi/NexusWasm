@@ -27,7 +27,7 @@ NexusWasm is designed so that applications, game engines, plugin systems, server
 
 ## Project status
 
-Current milestone: **Phase 07 complete — Wasmtime-native async execution**.
+Current milestone: **Phase 08 active — Memory Models & Standard Memory Linking**. Phase 07 acceptance: 4/4 tests passed on the Windows debug build; Phase 08 acceptance is pending.
 
 | Phase | Status | Area |
 |---|---:|---|
@@ -38,7 +38,7 @@ Current milestone: **Phase 07 complete — Wasmtime-native async execution**.
 | 05 | ✅ | Realm / Program / ExecutionDomain |
 | 06 | ✅ | Module Linking & Module Graph |
 | 07 | ✅ | Wasmtime Native Async Execution |
-| 08 | ⏳ | Memory Models & Standard Memory Linking |
+| 08 | 🚧 | Memory Models & Standard Memory Linking |
 | 09 | ⏳ | Service / Capability / Provider Foundation |
 | 10 | ⏳ | Standard C++ Guest Toolchain + WASI Frontends |
 | 11 | ⏳ | `NEXUS_WASM` inline WebAssembly |
@@ -326,7 +326,7 @@ See [docs/services-capabilities-providers.md](docs/services-capabilities-provide
 
 ## Memory model
 
-NexusWasm will distinguish at least two logical modes:
+Phase 08 introduces two graph-derived memory relationships (acceptance tests pending):
 
 ```text
 Isolated
@@ -350,7 +350,7 @@ Module B ─┼── same WebAssembly Memory object
 Module C ─┘
 ```
 
-This allows normal C/C++ pointer offsets to refer to the same bytes across participating modules.
+Explicit standard memory imports resolve to the same Store-owned object, without copying. C/C++ pointer offsets can refer to the same bytes across participating modules when their ABI and memory layout are coordinated. Separate binaries do not automatically share an allocator, stack or static data layout safely. No public raw host pointer or cross-Store memory handle is introduced.
 
 This is intentionally distinct from **WebAssembly Shared Memory**, which is required for concurrent threads and atomics.
 

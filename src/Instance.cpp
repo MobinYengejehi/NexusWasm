@@ -374,7 +374,7 @@ namespace nexus
             {
                 return Error{
                     ErrorCode::AsyncOperationNotReady,
-                    "Async call result has already been taken."
+                    "Async call is still pending."
                 };
             }
 

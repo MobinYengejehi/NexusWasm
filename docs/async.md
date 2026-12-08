@@ -164,6 +164,14 @@ begin, even from the same OS thread.
 Parallel WebAssembly execution should use separate ExecutionDomains /
 Stores. Compiled Modules may be reused across those Stores.
 
+## Regression coverage
+
+The native async suite checks premature and repeated result extraction
+(including trap consumption), one-shot asynchronous instantiation, and
+cancellation after a host continuation returns Pending. The cancellation
+case observes continuation-state lifetime and checks StoreBusy while the
+future is alive, then checks cleanup and a successful subsequent async call.
+
 ## Not implemented in Phase 07
 
 This phase does not provide:

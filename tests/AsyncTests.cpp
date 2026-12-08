@@ -391,6 +391,15 @@ namespace
             ).Value();
 
 
+        auto prematureAdd = asyncAdd.TakeResult();
+        if(!Require(!prematureAdd, "Premature TakeResult succeeded")
+            || !RequireError(prematureAdd.GetError(),
+                nexus::ErrorCode::AsyncOperationNotReady,
+                "Wrong premature TakeResult error"))
+        {
+            return 43;
+        }
+
         if(!PollUntilReady(
             asyncAdd
         ))
@@ -418,6 +427,15 @@ namespace
             return 7;
         }
 
+
+        auto consumedAdd = asyncAdd.TakeResult();
+        if(!Require(!consumedAdd, "Second TakeResult succeeded")
+            || !RequireError(consumedAdd.GetError(),
+                nexus::ErrorCode::AsyncResultAlreadyTaken,
+                "Wrong consumed TakeResult error"))
+        {
+            return 44;
+        }
 
         // K. Pure async call did NOT permanently make
         // this Store async-only.
@@ -553,6 +571,15 @@ namespace
             return 13;
         }
 
+
+        auto consumedTrap = asyncTrap.TakeResult();
+        if(!Require(!consumedTrap, "Second trap TakeResult succeeded")
+            || !RequireError(consumedTrap.GetError(),
+                nexus::ErrorCode::AsyncResultAlreadyTaken,
+                "Trap result was not consumed"))
+        {
+            return 45;
+        }
 
         // ====================================================
         // D. Invalid export / signature
@@ -1017,6 +1044,10 @@ namespace
         };
 
 
+        // Observe continuation lifetime without keeping it alive.
+        auto lastDelayedState =
+            std::make_shared<std::weak_ptr<DelayedAddState>>();
+
         const auto defineResult =
             hostProgram
                 .MainDomain()
@@ -1026,7 +1057,7 @@ namespace
 
                     delayedSignature,
 
-                    [](
+                    [lastDelayedState](
                         const std::vector<
                             nexus::HostValue
                         >& arguments
@@ -1081,6 +1112,9 @@ namespace
                             std::make_shared<
                                 DelayedAddState
                             >();
+
+
+                        *lastDelayedState = state;
 
 
                         state->value =
@@ -1194,6 +1228,15 @@ namespace
             ).Value();
 
 
+        auto prematureInstance = hostInstantiation.TakeInstance();
+        if(!Require(!prematureInstance, "Premature TakeInstance succeeded")
+            || !RequireError(prematureInstance.GetError(),
+                nexus::ErrorCode::AsyncOperationNotReady,
+                "Wrong premature TakeInstance error"))
+        {
+            return 46;
+        }
+
         if(!PollUntilReady(
             hostInstantiation
         ))
@@ -1221,6 +1264,15 @@ namespace
                 hostInstanceResult
             ).Value();
 
+
+        auto consumedInstance = hostInstantiation.TakeInstance();
+        if(!Require(!consumedInstance, "Second TakeInstance succeeded")
+            || !RequireError(consumedInstance.GetError(),
+                nexus::ErrorCode::AsyncResultAlreadyTaken,
+                "Wrong consumed TakeInstance error"))
+        {
+            return 47;
+        }
 
         // Store is now sticky async-required.
 
@@ -1316,6 +1368,41 @@ namespace
         }
 
 
+        // Cancel only after the native host continuation really suspends.
+        {
+            auto cancelledResult =
+                hostInstance.CallAsync<std::int32_t>("run");
+            if(!RequireResult(cancelledResult, "Cancellation call creation failed"))
+            {
+                return 48;
+            }
+
+            auto cancelled = std::move(cancelledResult).Value();
+            auto poll = cancelled.Poll();
+            if(!RequireResult(poll, "Cancellation poll failed")
+                || !Require(poll.Value() == nexus::AsyncPollStatus::Pending,
+                    "Cancellation call did not suspend")
+                || !Require(!lastDelayedState->expired(),
+                    "Suspended host continuation is not alive"))
+            {
+                return 49;
+            }
+
+            auto busy = hostInstance.CallAsync<std::int32_t>("run");
+            if(!Require(!busy, "Call succeeded during suspended continuation")
+                || !RequireError(busy.GetError(), nexus::ErrorCode::StoreBusy,
+                    "Wrong suspended-continuation guard error"))
+            {
+                return 50;
+            }
+        }
+
+        if(!Require(lastDelayedState->expired(),
+            "Cancellation did not release host continuation state"))
+        {
+            return 51;
+        }
+
         // A second async call proves the Store returned
         // from Active → Idle while remaining async-required.
 
@@ -1384,6 +1471,8 @@ namespace
             << "  async host continuation\n"
             << "  ModuleGraph Store guard\n"
             << "  Store recovery after future cleanup\n"
+            << "  one-shot call and instantiation results\n"
+            << "  suspended host continuation cancellation\n"
             << "  sticky async-required Store mode\n"
             << '\n';
 
