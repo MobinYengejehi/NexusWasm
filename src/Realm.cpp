@@ -25,7 +25,13 @@ namespace nexus
             };
         }
 
-        auto domainResult = ExecutionDomain::Create(m_pState->engine);
+        auto services = m_pState->services.CreateChild();
+        if (!services)
+        {
+            return services.GetError();
+        }
+
+        auto domainResult = ExecutionDomain::Create(m_pState->engine, std::move(services).Value());
         if (!domainResult)
         {
             return domainResult.GetError();

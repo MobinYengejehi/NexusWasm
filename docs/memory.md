@@ -1,8 +1,8 @@
 # Memory Model
 
 Phase 08 introduces standard, same-Store memory import/export linking through
-`Program::AddModule()` and `Program::Instantiate()`. The implementation is
-pending its acceptance build and tests.
+`Program::AddModule()` and `Program::Instantiate()`. The maintainer confirmed
+the acceptance build and all five tests passed.
 
 ## Isolated memory
 

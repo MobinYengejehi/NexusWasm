@@ -32,7 +32,7 @@ Runtime
 
 ## Host-service layer
 
-Planned services are represented through explicit service identity, policy, provider resolution, and service-scoped request contexts.
+Phase 09 implements the host-side foundation through explicit service identity, registered frontend IDs, policy, hierarchical call accounting, provider resolution, and service-scoped request contexts. Guest ABI adapters remain Phase 10 and later.
 
 ```text
 Frontend
@@ -41,12 +41,14 @@ Service
    ↓
 Capability/Policy
    ↓
+Resource accounting
+   ↓
 Provider
 ```
 
 ## Provider replacement
 
-Provider resolution is planned to support scoped overrides:
+Provider resolution supports scoped overrides (one explicit definition per service per scope in Phase 09):
 
 ```text
 Runtime default

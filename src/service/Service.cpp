@@ -1,0 +1,675 @@
+#include <nexuswasm/Service.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <exception>
+#include <mutex>
+#include <optional>
+#include <unordered_map>
+#include <utility>
+
+namespace nexus::detail
+{
+    struct ServiceRegistration final
+    {
+        ServiceDefinition       definition;
+        std::vector<FrontendId> frontends;
+    };
+
+    struct ServiceRegistryState final
+    {
+        // Shared by all descendants of one Runtime. Never held during
+        // a provider call (including reentrant dispatch).
+        std::mutex mutex;
+
+        std::unordered_map<std::string, ServiceRegistration> services;
+    };
+
+    struct ServiceAuthority final
+    {
+        Capability    capability;
+        ServicePolicy policy;
+    };
+
+    struct ScopedServiceState final
+    {
+        std::optional<ServiceAuthority>        authority;
+        std::shared_ptr<const ServiceProvider> provider;
+
+        std::uint64_t usedCalls = 0;
+    };
+
+    struct ServiceScopeState final
+    {
+        std::shared_ptr<ServiceRegistryState> registry;
+        std::shared_ptr<ServiceScopeState>    parent;
+
+        ServiceScopeId identity;
+
+        std::unordered_map<std::string, ScopedServiceState> services;
+
+        ServiceScopeState(
+            std::shared_ptr<ServiceRegistryState> registryState,
+            std::shared_ptr<ServiceScopeState>    parentState,
+            const ServiceScopeId                  scopeId
+        ):
+            registry{ std::move(registryState) },
+            parent{ std::move(parentState) },
+            identity{ scopeId }
+        {}
+    };
+
+    namespace
+    {
+        // Scope identities are process-local diagnostics, not service IDs,
+        // guest handles or cross-process credentials.
+        std::atomic<std::uint64_t> nextScopeId{ 1 };
+
+        Result<ServiceScopeId> MakeScopeId(const ServiceScopeKind kind)
+        {
+            auto value = nextScopeId.load(std::memory_order_relaxed);
+            while (value != (std::numeric_limits<std::uint64_t>::max)())
+            {
+                if (nextScopeId.compare_exchange_weak(
+                    value,
+                    value + 1,
+                    std::memory_order_relaxed
+                ))
+                {
+                    return ServiceScopeId{ kind, value };
+                }
+            }
+
+            return Error{
+                ErrorCode::InvalidState,
+                "Service scope identity space is exhausted."
+            };
+        }
+
+        bool ValidName(const std::string_view name) noexcept
+        {
+            if (name.empty() || name.size() > 128)
+            {
+                return false;
+            }
+
+            for (const char c : name)
+            {
+                if (!(
+                    (c >= 'a' && c <= 'z') ||
+                    (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') ||
+                    c == '.' || c == '_' || c == '-'
+                ))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        bool ContainsOperation(
+            const std::vector<std::string>& operations,
+            const std::string_view          operation
+        )
+        {
+            return std::find(operations.begin(), operations.end(), operation) != operations.end();
+        }
+
+        bool ValidOperations(const std::vector<std::string>& operations)
+        {
+            for (auto current = operations.begin(); current != operations.end(); ++current)
+            {
+                if (!ValidName(*current) || std::find(operations.begin(), current, *current) != current)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        Error InvalidScope()
+        {
+            return Error{
+                ErrorCode::InvalidState,
+                "ServiceScope is empty or in a moved-from state."
+            };
+        }
+
+        Error UnknownService(const ServiceId& service)
+        {
+            return Error{
+                ErrorCode::ServiceNotFound,
+                "Service is not registered: '" + service.Name() + "'."
+            };
+        }
+
+        Error Denied(
+            const ErrorCode      code,
+            const ServiceId&     service,
+            const ServiceScopeId scope,
+            const char*          reason
+        )
+        {
+            return Error{
+                code,
+                "Service '" + service.Name() + "' denied at scope " +
+                std::to_string(scope.value) + ": " + reason
+            };
+        }
+
+        std::uint64_t CallLimit(const ScopedServiceState& state) noexcept
+        {
+            if (state.authority)
+            {
+                if (state.authority->capability == Capability::Denied)
+                {
+                    return 0;
+                }
+
+                return state.authority->policy.maxCalls;
+            }
+
+            return (std::numeric_limits<std::uint64_t>::max)();
+        }
+
+        struct PreparedRequest final
+        {
+            std::shared_ptr<const ServiceProvider> provider;
+            RequestContext                         context;
+        };
+
+        Result<PreparedRequest> PrepareRequest(
+            const std::shared_ptr<ServiceScopeState>& scope,
+            const ServiceRequest&                     request
+        )
+        {
+            const std::lock_guard<std::mutex> lock{ scope->registry->mutex };
+
+            const auto registration = scope->registry->services.find(request.service.Name());
+            if (registration == scope->registry->services.end())
+            {
+                return UnknownService(request.service);
+            }
+
+            const auto& registered = registration->second;
+            if (registered.definition.contractVersion != request.contractVersion)
+            {
+                return Error{
+                    ErrorCode::ServiceContractMismatch,
+                    "Service contract version mismatch: '" + request.service.Name() + "'."
+                };
+            }
+
+            if (std::find(registered.frontends.begin(), registered.frontends.end(), request.frontend) == registered.frontends.end())
+            {
+                return Error{
+                    ErrorCode::ServiceFrontendNotFound,
+                    "Frontend is not registered for service '" + request.service.Name() + "'."
+                };
+            }
+
+            if (!ContainsOperation(registered.definition.operations, request.operation))
+            {
+                return Error{
+                    ErrorCode::InvalidServiceRequest,
+                    "Unknown service operation: '" + request.operation + "'."
+                };
+            }
+
+            std::vector<ServiceScopeState*> chain;
+            for (auto current = scope.get(); current != nullptr; current = current->parent.get())
+            {
+                chain.push_back(current);
+            }
+
+            std::reverse(chain.begin(), chain.end());
+
+            ServicePolicy effective;
+            effective.operations = registered.definition.operations;
+
+            // Authority is evaluated root-first. Root must grant explicitly;
+            // missing child entries inherit, explicit child entries intersect.
+            for (auto* current : chain)
+            {
+                const auto entry = current->services.find(request.service.Name());
+                const bool hasAuthority = entry != current->services.end() && entry->second.authority.has_value();
+
+                if (!hasAuthority)
+                {
+                    if (current->parent == nullptr)
+                    {
+                        return Denied(ErrorCode::ServiceCapabilityDenied, request.service, current->identity, "no root grant.");
+                    }
+
+                    continue;
+                }
+
+                const auto& authority = *entry->second.authority;
+                if (authority.capability != Capability::Granted)
+                {
+                    return Denied(ErrorCode::ServiceCapabilityDenied, request.service, current->identity, "explicit denial.");
+                }
+
+                if (!ContainsOperation(authority.policy.operations, request.operation))
+                {
+                    return Denied(ErrorCode::ServicePolicyDenied, request.service, current->identity, "operation is not allowed.");
+                }
+
+                if (request.payload.size() > authority.policy.maxRequestBytes)
+                {
+                    return Denied(ErrorCode::ServicePolicyDenied, request.service, current->identity, "request byte limit exceeded.");
+                }
+
+                effective.operations.erase(
+                    std::remove_if(
+                        effective.operations.begin(),
+                        effective.operations.end(),
+                        [&](const std::string& operation)
+                        {
+                            return !ContainsOperation(authority.policy.operations, operation);
+                        }
+                    ),
+                    effective.operations.end()
+                );
+
+                effective.maxRequestBytes = (std::min)(effective.maxRequestBytes, authority.policy.maxRequestBytes);
+                effective.maxCalls = (std::min)(effective.maxCalls, authority.policy.maxCalls);
+            }
+
+            // Check every account before changing any of them.
+            std::vector<ScopedServiceState*> accounts;
+            accounts.reserve(chain.size());
+
+            for (auto* current : chain)
+            {
+                auto& account = current->services.try_emplace(request.service.Name()).first->second;
+                if (account.usedCalls >= CallLimit(account))
+                {
+                    return Denied(ErrorCode::ServiceQuotaExceeded, request.service, current->identity, "call budget exhausted.");
+                }
+
+                accounts.push_back(&account);
+            }
+
+            // Resolve the nearest provider only after all authorization checks.
+            std::shared_ptr<const ServiceProvider> provider;
+            ServiceScopeId                         providerScope = scope->identity;
+
+            for (std::size_t i = accounts.size(); i > 0; --i)
+            {
+                if (accounts[i - 1]->provider)
+                {
+                    provider = accounts[i - 1]->provider;
+                    providerScope = chain[i - 1]->identity;
+                    break;
+                }
+            }
+
+            if (!provider)
+            {
+                return Error{
+                    ErrorCode::ServiceProviderNotFound,
+                    "No provider is available for service '" + request.service.Name() + "'."
+                };
+            }
+
+            RequestContext context{
+                request.service,
+                request.contractVersion,
+                request.frontend,
+                request.operation,
+                scope->identity,
+                providerScope,
+                std::move(effective),
+                {}
+            };
+
+            context.accounts.reserve(accounts.size());
+            for (std::size_t i = 0; i < accounts.size(); ++i)
+            {
+                context.accounts.push_back(ResourceAccount{
+                    chain[i]->identity,
+                    accounts[i]->usedCalls + 1,
+                    CallLimit(*accounts[i])
+                });
+            }
+
+            // All potentially allocating preparation is complete. A dispatched
+            // attempt is charged once, even if the provider fails or throws.
+            for (auto* account : accounts)
+            {
+                ++account->usedCalls;
+            }
+
+            return PreparedRequest{ std::move(provider), std::move(context) };
+        }
+    }
+}
+
+namespace nexus
+{
+    Result<ServiceScope> ServiceScope::CreateRoot()
+    {
+        auto identity = detail::MakeScopeId(ServiceScopeKind::Runtime);
+        if (!identity)
+        {
+            return identity.GetError();
+        }
+
+        auto registry = std::make_shared<detail::ServiceRegistryState>();
+        auto state = std::make_shared<detail::ServiceScopeState>(std::move(registry), nullptr, identity.Value());
+
+        return ServiceScope{ std::move(state) };
+    }
+
+    Result<ServiceScope> ServiceScope::CreateChild() const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        ServiceScopeKind kind;
+        switch (m_pState->identity.kind)
+        {
+        case ServiceScopeKind::Runtime:
+            kind = ServiceScopeKind::Realm;
+            break;
+        case ServiceScopeKind::Realm:
+            kind = ServiceScopeKind::Program;
+            break;
+        case ServiceScopeKind::Program:
+            kind = ServiceScopeKind::Instance;
+            break;
+        default:
+            return Error{
+                ErrorCode::InvalidState,
+                "An Instance service scope cannot create another scope."
+            };
+        }
+
+        auto identity = detail::MakeScopeId(kind);
+        if (!identity)
+        {
+            return identity.GetError();
+        }
+
+        auto state = std::make_shared<detail::ServiceScopeState>(m_pState->registry, m_pState, identity.Value());
+
+        return ServiceScope{ std::move(state) };
+    }
+
+    Result<ServiceScopeId> ServiceScope::Identity() const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        return m_pState->identity;
+    }
+
+    Result<void> ServiceScope::RegisterService(ServiceDefinition definition) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        if (m_pState->parent != nullptr)
+        {
+            return Error{
+                ErrorCode::ServiceConfigurationConflict,
+                "Only a Runtime scope can register semantic services."
+            };
+        }
+
+        if (
+            !detail::ValidName(definition.id.Name()) ||
+            definition.contractVersion == 0 ||
+            definition.operations.empty() ||
+            !detail::ValidOperations(definition.operations)
+        )
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "A service requires a valid identity, nonzero contract version and unique operations."
+            };
+        }
+
+        const auto key = definition.id.Name();
+
+        const std::lock_guard<std::mutex> lock{ m_pState->registry->mutex };
+
+        if (!m_pState->registry->services.try_emplace(key, detail::ServiceRegistration{ std::move(definition), {} }).second)
+        {
+            return Error{
+                ErrorCode::DuplicateService,
+                "Service already registered: '" + key + "'."
+            };
+        }
+
+        return {};
+    }
+
+    Result<void> ServiceScope::RegisterFrontend(
+        const ServiceId& service,
+        FrontendId       frontend
+    ) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        if (m_pState->parent != nullptr)
+        {
+            return Error{
+                ErrorCode::ServiceConfigurationConflict,
+                "Only a Runtime scope can register service frontends."
+            };
+        }
+
+        if (!detail::ValidName(frontend.name) || frontend.version == 0)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Frontend requires a valid name and nonzero ABI version."
+            };
+        }
+
+        const std::lock_guard<std::mutex> lock{ m_pState->registry->mutex };
+
+        const auto it = m_pState->registry->services.find(service.Name());
+        if (it == m_pState->registry->services.end())
+        {
+            return detail::UnknownService(service);
+        }
+
+        auto& frontends = it->second.frontends;
+        if (std::find(frontends.begin(), frontends.end(), frontend) != frontends.end())
+        {
+            return Error{
+                ErrorCode::DuplicateServiceFrontend,
+                "Frontend is already registered for service '" + service.Name() + "'."
+            };
+        }
+
+        frontends.push_back(std::move(frontend));
+
+        return {};
+    }
+
+    Result<void> ServiceScope::SetCapability(
+        const ServiceId& service,
+        const Capability capability,
+        ServicePolicy    policy
+    ) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        if ((capability != Capability::Granted && capability != Capability::Denied) || !detail::ValidOperations(policy.operations))
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Invalid capability or service policy."
+            };
+        }
+
+        const std::lock_guard<std::mutex> lock{ m_pState->registry->mutex };
+
+        const auto registration = m_pState->registry->services.find(service.Name());
+        if (registration == m_pState->registry->services.end())
+        {
+            return detail::UnknownService(service);
+        }
+
+        for (const auto& operation : policy.operations)
+        {
+            if (!detail::ContainsOperation(registration->second.definition.operations, operation))
+            {
+                return Error{
+                    ErrorCode::InvalidServiceDefinition,
+                    "Policy contains an unregistered operation: '" + operation + "'."
+                };
+            }
+        }
+
+        auto& entry = m_pState->services.try_emplace(service.Name()).first->second;
+        if (entry.authority)
+        {
+            return Error{
+                ErrorCode::ServiceConfigurationConflict,
+                "Capability is already configured for this scope; live replacement and revocation are deferred."
+            };
+        }
+
+        entry.authority.emplace(detail::ServiceAuthority{ capability, std::move(policy) });
+
+        return {};
+    }
+
+    Result<void> ServiceScope::DefineProvider(
+        const ServiceId&    service,
+        const std::uint32_t contractVersion,
+        ServiceProvider     provider
+    ) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        if (!provider)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Service provider cannot be empty."
+            };
+        }
+
+        // Construct before locking; even on error the callback is destroyed
+        // after the lock is released.
+        auto ownedProvider = std::make_shared<const ServiceProvider>(std::move(provider));
+
+        const std::lock_guard<std::mutex> lock{ m_pState->registry->mutex };
+
+        const auto registration = m_pState->registry->services.find(service.Name());
+        if (registration == m_pState->registry->services.end())
+        {
+            return detail::UnknownService(service);
+        }
+
+        if (registration->second.definition.contractVersion != contractVersion)
+        {
+            return Error{
+                ErrorCode::ServiceContractMismatch,
+                "Provider contract version does not match registered service '" + service.Name() + "'."
+            };
+        }
+
+        auto& entry = m_pState->services.try_emplace(service.Name()).first->second;
+        if (entry.provider)
+        {
+            return Error{
+                ErrorCode::ServiceConfigurationConflict,
+                "A provider is already defined for this service in the current scope."
+            };
+        }
+
+        entry.provider = std::move(ownedProvider);
+
+        return {};
+    }
+
+    Result<ResourceAccount> ServiceScope::GetResourceAccount(const ServiceId& service) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        const std::lock_guard<std::mutex> lock{ m_pState->registry->mutex };
+        if (m_pState->registry->services.find(service.Name()) == m_pState->registry->services.end())
+        {
+            return detail::UnknownService(service);
+        }
+
+        const auto it = m_pState->services.find(service.Name());
+        if (it == m_pState->services.end())
+        {
+            return ResourceAccount{
+                m_pState->identity,
+                0,
+                m_pState->parent ? (std::numeric_limits<std::uint64_t>::max)() : 0
+            };
+        }
+
+        const std::uint64_t limit = (!m_pState->parent && !it->second.authority) ? 0 : detail::CallLimit(it->second);
+
+        return ResourceAccount{ m_pState->identity, it->second.usedCalls, limit };
+    }
+
+    Result<ServicePayload> ServiceScope::Dispatch(const ServiceRequest& request) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        // Keep this scope and ancestors alive even if the host releases its
+        // original handle while the provider runs. No Store access occurs.
+        auto scope = m_pState;
+        auto prepared = detail::PrepareRequest(scope, request);
+        if (!prepared)
+        {
+            return prepared.GetError();
+        }
+
+        try
+        {
+            const auto& current = prepared.Value();
+            return (*current.provider)(current.context, request.payload);
+        }
+        catch (const std::exception& exception)
+        {
+            return Error{
+                ErrorCode::ServiceProviderFailed,
+                "Service provider threw an exception: " + std::string{ exception.what() }
+            };
+        }
+        catch (...)
+        {
+            return Error{
+                ErrorCode::ServiceProviderFailed,
+                "Service provider threw an unknown exception."
+            };
+        }
+    }
+}

@@ -147,7 +147,8 @@ namespace nexus::detail
             module,
             {},
             {},
-            false
+            false,
+            {}
         };
 
         m_vNodes.push_back(std::move(node));
@@ -551,6 +552,19 @@ namespace nexus::detail
 
         const auto& order = orderResult.Value();
 
+        // Each graph node owns one stable service scope, even when the host
+        // retrieves several Instance wrappers for the same Wasmtime instance.
+        for (const std::size_t index : order)
+        {
+            auto services = domain->services.CreateChild();
+            if (!services)
+            {
+                return services.GetError();
+            }
+
+            m_vNodes[index].services = std::move(services).Value();
+        }
+
         m_eLifecycle = Lifecycle::Instantiating;
 
         wasmtime_context_t* context = wasmtime_store_context(domain->store.get());
@@ -662,7 +676,7 @@ namespace nexus::detail
             };
         }
 
-        auto instanceState = std::make_unique<InstanceState>(domain, node.instance);
+        auto instanceState = std::make_unique<InstanceState>(domain, node.instance, node.services);
 
         return Instance{ std::move(instanceState) };
     }

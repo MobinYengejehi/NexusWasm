@@ -60,7 +60,21 @@ namespace nexus
         AsyncHostFunctionDefinitionFailed,
 
         UnsupportedMemoryType,
-        ImportMemoryTypeMismatch
+        ImportMemoryTypeMismatch,
+
+        InvalidServiceDefinition,
+        DuplicateService,
+        ServiceNotFound,
+        DuplicateServiceFrontend,
+        ServiceFrontendNotFound,
+        ServiceContractMismatch,
+        InvalidServiceRequest,
+        ServiceCapabilityDenied,
+        ServicePolicyDenied,
+        ServiceQuotaExceeded,
+        ServiceProviderNotFound,
+        ServiceProviderFailed,
+        ServiceConfigurationConflict
     };
 
     class Error final

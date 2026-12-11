@@ -12,6 +12,7 @@
 #include <nexuswasm/Export.hpp>
 #include <nexuswasm/Realm.hpp>
 #include <nexuswasm/Result.hpp>
+#include <nexuswasm/Service.hpp>
 
 namespace nexus
 {
@@ -32,6 +33,9 @@ namespace nexus
         ~Runtime();
 
         [[nodiscard]]
+        Result<ServiceScope> Services() const;
+
+        [[nodiscard]]
         Result<Realm> CreateRealm() const;
 
         [[nodiscard]]
@@ -44,9 +48,14 @@ namespace nexus
         static Result<Runtime> Create();
 
     private:
-        explicit Runtime(std::shared_ptr<detail::EngineState> state) noexcept;
+        explicit Runtime(
+            std::shared_ptr<detail::EngineState> state,
+            ServiceScope                         services
+        ) noexcept;
 
         std::shared_ptr<detail::EngineState> m_pState;
+
+        ServiceScope m_cServices;
     };
 }
 

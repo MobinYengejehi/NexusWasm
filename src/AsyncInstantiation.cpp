@@ -18,6 +18,8 @@ namespace nexus::detail
         std::shared_ptr<ExecutionDomainState> domain;
         std::shared_ptr<ModuleState>          module;
 
+        ServiceScope services;
+
         StoreExecutionLease executionLease;
         wasmtime_instance_t instance{};
         wasm_trap_t*        trap = nullptr;
@@ -31,10 +33,12 @@ namespace nexus::detail
         AsyncInstantiationState(
             std::shared_ptr<ExecutionDomainState> domainState,
             std::shared_ptr<ModuleState>          moduleState,
+            ServiceScope                          serviceScope,
             StoreExecutionLease                   lease
         ):
             domain{ std::move(domainState) },
             module{ std::move(moduleState) },
+            services{ std::move(serviceScope) },
             executionLease{ std::move(lease) }
         {}
 
@@ -98,6 +102,12 @@ namespace nexus
 
         auto executionLease = std::move(leaseResult).Value();
 
+        auto services = m_pState->services.CreateChild();
+        if (!services)
+        {
+            return services.GetError();
+        }
+
         if (m_pState->UsesAsyncHostFunction(module.m_pState->metadata))
         {
             m_pState->executionState.MarkAsyncRequired();
@@ -106,6 +116,7 @@ namespace nexus
         auto state = std::make_shared<detail::AsyncInstantiationState>(
             m_pState,
             module.m_pState,
+            std::move(services).Value(),
             std::move(executionLease)
         );
 
@@ -222,7 +233,7 @@ namespace nexus
             };
         }
 
-        auto state = std::make_unique<detail::InstanceState>(m_pState->domain, m_pState->instance);
+        auto state = std::make_unique<detail::InstanceState>(m_pState->domain, m_pState->instance, m_pState->services);
 
         return Instance{ std::move(state) };
     }

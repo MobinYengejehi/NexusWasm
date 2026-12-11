@@ -8,6 +8,7 @@
 #include <nexuswasm/Export.hpp>
 #include <nexuswasm/Program.hpp>
 #include <nexuswasm/Result.hpp>
+#include <nexuswasm/Service.hpp>
 
 namespace nexus
 {
@@ -28,6 +29,9 @@ namespace nexus
         Realm& operator=(Realm&&) noexcept;
 
         ~Realm();
+
+        [[nodiscard]]
+        Result<ServiceScope> Services() const;
 
         [[nodiscard]]
         Result<Program> CreateProgram() const;

@@ -15,6 +15,7 @@
 #include <nexuswasm/Instance.hpp>
 #include <nexuswasm/Module.hpp>
 #include <nexuswasm/Result.hpp>
+#include <nexuswasm/Service.hpp>
 
 #include "module/ModuleMetadata.hpp"
 
@@ -61,6 +62,8 @@ namespace nexus::detail
 
             wasmtime_instance_t instance{};
             bool                hasInstance = false;
+
+            ServiceScope services;
         };
 
         Lifecycle m_eLifecycle = Lifecycle::Building;

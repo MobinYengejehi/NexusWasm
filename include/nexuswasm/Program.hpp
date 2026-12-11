@@ -11,6 +11,7 @@
 #include <nexuswasm/Instance.hpp>
 #include <nexuswasm/Module.hpp>
 #include <nexuswasm/Result.hpp>
+#include <nexuswasm/Service.hpp>
 
 namespace nexus
 {
@@ -32,6 +33,9 @@ namespace nexus
         Program& operator=(Program&&) noexcept;
 
         ~Program();
+
+        [[nodiscard]]
+        Result<ServiceScope> Services() const;
 
         [[nodiscard]]
         ExecutionDomain& MainDomain() noexcept;

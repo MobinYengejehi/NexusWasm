@@ -21,7 +21,7 @@ Direct linking uses normal WebAssembly imports and exports.
 
 ## Same-Store fast path
 
-Within a compatible ExecutionDomain, direct function and standard memory linking use normal Wasmtime/WebAssembly linking rather than an unnecessary host RPC layer. Phase 08 is pending acceptance tests.
+Within a compatible ExecutionDomain, direct function and standard memory linking use normal Wasmtime/WebAssembly linking rather than an unnecessary host RPC layer. Phase 08 acceptance has been confirmed by the maintainer.
 
 ## Directly linkable object classes
 

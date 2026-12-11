@@ -13,6 +13,7 @@
 #include <nexuswasm/AsyncCall.hpp>
 #include <nexuswasm/Export.hpp>
 #include <nexuswasm/Result.hpp>
+#include <nexuswasm/Service.hpp>
 #include <nexuswasm/detail/Scaler.hpp>
 
 namespace nexus
@@ -37,6 +38,9 @@ namespace nexus
         Instance& operator=(Instance&&) noexcept;
 
         ~Instance();
+
+        [[nodiscard]]
+        Result<ServiceScope> Services() const;
 
         template<typename ResultType, typename... Args>
         [[nodiscard]]

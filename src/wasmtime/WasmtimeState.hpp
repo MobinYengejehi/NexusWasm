@@ -6,6 +6,8 @@
 #include "execution/StoreExecutionState.hpp"
 #include "module/ModuleMetadata.hpp"
 
+#include <nexuswasm/Service.hpp>
+
 #include <memory>
 #include <string>
 #include <string_view>
@@ -90,8 +92,14 @@ namespace nexus::detail
     {
         std::shared_ptr<EngineState> engine;
 
-        explicit RealmState(std::shared_ptr<EngineState> engineState):
-            engine{ std::move(engineState) }
+        ServiceScope services;
+
+        RealmState(
+            std::shared_ptr<EngineState> engineState,
+            ServiceScope                 serviceScope
+        ):
+            engine{ std::move(engineState) },
+            services{ std::move(serviceScope) }
         {}
     };
 
@@ -117,6 +125,8 @@ namespace nexus::detail
     {
         std::shared_ptr<EngineState> engine;
 
+        ServiceScope services;
+
         StoreExecutionState executionState;
 
         StorePtr  store;
@@ -126,12 +136,14 @@ namespace nexus::detail
 
         ExecutionDomainState(
             std::shared_ptr<EngineState> engineState,
-            wasmtime_store_t*            rawStore,
-            wasmtime_linker_t*           rawLinker
+            ServiceScope                 serviceScope,
+            StorePtr                     storeState,
+            LinkerPtr                    linkerState
         ):
             engine{ std::move(engineState) },
-            store{ rawStore },
-            linker{ rawLinker }
+            services{ std::move(serviceScope) },
+            store{ std::move(storeState) },
+            linker{ std::move(linkerState) }
         {}
 
         void RegisterAsyncHostFunction(
@@ -194,12 +206,16 @@ namespace nexus::detail
 
         wasmtime_instance_t instance{};
 
+        ServiceScope services;
+
         InstanceState(
             const std::shared_ptr<ExecutionDomainState>& domainState,
-            const wasmtime_instance_t                    rawInstance
+            const wasmtime_instance_t                    rawInstance,
+            ServiceScope                                 serviceScope
         ):
             domain{ domainState },
-            instance{ rawInstance }
+            instance{ rawInstance },
+            services{ std::move(serviceScope) }
         {}
     };
 }

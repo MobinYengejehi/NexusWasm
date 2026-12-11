@@ -27,7 +27,7 @@ NexusWasm is designed so that applications, game engines, plugin systems, server
 
 ## Project status
 
-Current milestone: **Phase 08 active — Memory Models & Standard Memory Linking**. Phase 07 acceptance: 4/4 tests passed on the Windows debug build; Phase 08 acceptance is pending.
+Current milestone: **Phase 09 active — Service / Capability / Provider Foundation**. Phase 08 build and all five tests were accepted by the maintainer. Phase 09 service-core validation has passed; full runtime integration and regression acceptance are pending.
 
 | Phase | Status | Area |
 |---|---:|---|
@@ -38,8 +38,8 @@ Current milestone: **Phase 08 active — Memory Models & Standard Memory Linking
 | 05 | ✅ | Realm / Program / ExecutionDomain |
 | 06 | ✅ | Module Linking & Module Graph |
 | 07 | ✅ | Wasmtime Native Async Execution |
-| 08 | 🚧 | Memory Models & Standard Memory Linking |
-| 09 | ⏳ | Service / Capability / Provider Foundation |
+| 08 | ✅ | Memory Models & Standard Memory Linking |
+| 09 | 🚧 | Service / Capability / Provider Foundation |
 | 10 | ⏳ | Standard C++ Guest Toolchain + WASI Frontends |
 | 11 | ⏳ | `NEXUS_WASM` inline WebAssembly |
 | 12 | ⏳ | Filesystem Service + VFS |
@@ -262,9 +262,22 @@ See [docs/async-execution.md](docs/async-execution.md).
 
 ---
 
-## Planned Service / Capability / Provider architecture
+## Service / Capability / Provider foundation
 
-One of the central pieces of NexusWasm is a strongly typed host-service system.
+Phase 09 adds the host-side service foundation. `Runtime::Services()`,
+`Realm::Services()`, `Program::Services()` and `Instance::Services()` return
+host-only `Result<ServiceScope>` handles. The registry uses explicit semantic
+`ServiceId` names, separate contract versions and independently versioned
+frontend IDs. Custom typed contracts use explicit request/response codecs.
+
+Root authority is denied by default. Child policy intersects parent policy;
+the nearest provider override never grants permission. The service dispatcher
+reserves one call from every ancestor account before invoking a provider.
+Provider callbacks receive service-specific context and execute outside the
+registry lock. No WASI or guest import integration is implemented yet.
+
+Target pipeline (the host-only foundation is implemented; the guest ABI
+frontends and service-specific resource models are later phases):
 
 ```text
                      Guest
@@ -303,7 +316,7 @@ Frontend     != Service
 Policy       != Resource Usage
 ```
 
-Examples of planned built-in services:
+Examples of future built-in services (not registered by Phase 09):
 
 ```text
 Output
@@ -326,7 +339,7 @@ See [docs/services-capabilities-providers.md](docs/services-capabilities-provide
 
 ## Memory model
 
-Phase 08 introduces two graph-derived memory relationships (acceptance tests pending):
+Phase 08 implements two graph-derived memory relationships (accepted by the maintainer):
 
 ```text
 Isolated

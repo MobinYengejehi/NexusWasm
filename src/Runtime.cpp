@@ -13,8 +13,12 @@
 
 namespace nexus
 {
-    Runtime::Runtime(std::shared_ptr<detail::EngineState> state) noexcept:
-        m_pState{ std::move(state) }
+    Runtime::Runtime(
+        std::shared_ptr<detail::EngineState> state,
+        ServiceScope                         services
+    ) noexcept:
+        m_pState{ std::move(state) },
+        m_cServices{ std::move(services) }
     {}
 
     Runtime::~Runtime() = default;
@@ -24,6 +28,12 @@ namespace nexus
 
     Result<Runtime> Runtime::Create()
     {
+        auto services = ServiceScope::CreateRoot();
+        if (!services)
+        {
+            return services.GetError();
+        }
+
         wasm_engine_t* engine = wasm_engine_new();
         if (engine == nullptr)
         {
@@ -35,7 +45,7 @@ namespace nexus
 
         auto state = std::make_shared<detail::EngineState>(engine);
 
-        return Runtime{ std::move(state) };
+        return Runtime{ std::move(state), std::move(services).Value() };
     }
 
     Result<Realm> Runtime::CreateRealm() const
@@ -48,7 +58,13 @@ namespace nexus
             };
         }
 
-        auto realmState = std::make_shared<detail::RealmState>(m_pState);
+        auto services = m_cServices.CreateChild();
+        if (!services)
+        {
+            return services.GetError();
+        }
+
+        auto realmState = std::make_shared<detail::RealmState>(m_pState, std::move(services).Value());
 
         return Realm{ std::move(realmState) };
     }

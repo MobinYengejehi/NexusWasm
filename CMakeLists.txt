@@ -66,6 +66,8 @@ include(NexusWasmWasmtime)
 # Dependencies
 # ------------------------------------------------------------
 
+find_package(Threads REQUIRED)
+
 nexuswasm_configure_wasmtime()
 
 # ------------------------------------------------------------
@@ -89,6 +91,9 @@ add_library(
 
     src/module/ModuleMetadata.cpp
     src/module/ModuleGraph.cpp
+
+    src/service/Service.cpp
+    src/service/ServiceAccess.cpp
 
     src/wasmtime/WasmtimeError.cpp
 )
@@ -122,6 +127,7 @@ target_link_libraries(
     PRIVATE
 
     $<BUILD_INTERFACE:NexusWasm::Wasmtime>
+    Threads::Threads
 )
 
 # Allow implementation files to include:
@@ -190,6 +196,7 @@ target_sources(
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Error.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Result.hpp"
 
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Service.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/AsyncCall.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/AsyncInstantiation.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/AsyncHostFunction.hpp"

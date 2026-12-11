@@ -18,7 +18,7 @@ Child scopes may narrow parent authority but not widen it.
 
 ### Hierarchical quotas
 
-Resources are accounted across Realm, Program, and Instance scopes.
+Phase 09 accounts dispatched service-call attempts across Runtime, Realm, Program and Instance scopes. The registry atomically checks and increments all ancestor counters; no provider runs when authority, policy or quota denies the request. This is cumulative call accounting, not yet live resource reservations or general resource governance.
 
 ### Typed opaque handles
 
@@ -47,6 +47,18 @@ Examples include:
 - input injection
 - raw networking
 - arbitrary mapped host resources
+
+## Phase 09 host trust boundary
+
+`ServiceScope` is a trusted host configuration/dispatch handle, not a guest
+capability token. Guest ABI glue does not exist in this phase. A future frontend
+must derive the origin from the actual execution context, decode and validate
+untrusted guest data, and never accept a guest-supplied scope as authority.
+The provider receives only a service-scoped context snapshot, not an unrestricted
+Runtime. Custom codecs and providers remain trusted host code. Explicit scope
+handles may outlive their Wasmtime wrappers; live revocation, provider unload
+coordination and generation-checked guest handles are deferred. Do not retain
+or export these host handles as guest credentials.
 
 ## Async lifetime safety
 

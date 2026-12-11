@@ -13,6 +13,7 @@
 #include <nexuswasm/Instance.hpp>
 #include <nexuswasm/Module.hpp>
 #include <nexuswasm/Result.hpp>
+#include <nexuswasm/Service.hpp>
 
 namespace nexus
 {
@@ -56,7 +57,10 @@ namespace nexus
         explicit ExecutionDomain(std::shared_ptr<detail::ExecutionDomainState> state) noexcept;
 
         [[nodiscard]]
-        static Result<ExecutionDomain> Create(std::shared_ptr<detail::EngineState> engine);
+        static Result<ExecutionDomain> Create(
+            std::shared_ptr<detail::EngineState> engine,
+            ServiceScope                         services
+        );
 
         friend class Realm;
         friend class Program;

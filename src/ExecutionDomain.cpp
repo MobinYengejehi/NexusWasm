@@ -19,7 +19,10 @@ namespace nexus
     ExecutionDomain::ExecutionDomain(ExecutionDomain&&) noexcept = default;
     ExecutionDomain& ExecutionDomain::operator=(ExecutionDomain&&) noexcept = default;
 
-    Result<ExecutionDomain> ExecutionDomain::Create(std::shared_ptr<detail::EngineState> engine)
+    Result<ExecutionDomain> ExecutionDomain::Create(
+        std::shared_ptr<detail::EngineState> engine,
+        ServiceScope                         services
+    )
     {
         if (!engine)
         {
@@ -49,7 +52,12 @@ namespace nexus
 
         wasmtime_linker_allow_shadowing(linker.get(), false);
 
-        auto state = std::make_shared<detail::ExecutionDomainState>(std::move(engine), store.release(), linker.release());
+        auto state = std::make_shared<detail::ExecutionDomainState>(
+            std::move(engine),
+            std::move(services),
+            std::move(store),
+            std::move(linker)
+        );
 
         return ExecutionDomain{ std::move(state) };
     }
@@ -101,6 +109,12 @@ namespace nexus
             };
         }
 
+        auto services = m_pState->services.CreateChild();
+        if (!services)
+        {
+            return services.GetError();
+        }
+
         wasmtime_context_t* context = wasmtime_store_context(m_pState->store.get());
 
         wasmtime_instance_t rawInstance{};
@@ -128,7 +142,7 @@ namespace nexus
             };
         }
 
-        auto state = std::make_unique<detail::InstanceState>(m_pState, rawInstance);
+        auto state = std::make_unique<detail::InstanceState>(m_pState, rawInstance, std::move(services).Value());
 
         return Instance{ std::move(state) };
     }
