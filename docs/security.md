@@ -66,13 +66,15 @@ The command Store has only explicitly registered Preview 1 imports. Every
 service dispatch uses the actual per-command Instance scope, not a
 guest-supplied identity. The frontend validates guest iovec tables, argument
 and environment pointer tables, string buffers, timestamps, random-byte
-ranges, and output count pointers before memory access or provider dispatch.
-String collections and individual transfers are bounded; output and random
-requests are capped at 1 MiB. Data is copied into owned host buffers, and no
-raw guest pointer reaches a provider. Host-side capability/policy and quota
-checks remain mandatory for Output, Arguments, Environment, Clock, and Random.
-No blanket WASI linker, implicit host environment, preopened directories,
-host stdin or network are exposed.
+ranges, and output/input count pointers before memory access or provider dispatch.
+String collections and individual transfers are bounded; input, output, and
+random requests are capped at 1 MiB. Data is copied into owned host buffers,
+and no raw guest pointer reaches a provider. Host-side capability/policy and
+quota checks remain mandatory for StandardInput, Output, Arguments,
+Environment, Clock, and Random. No blanket WASI linker, implicit host
+environment, preopened directories, implicit host stdin, or network are exposed.
+Standard input is available only when the host installs a provider and grants
+its capability to the relevant scope.
 The remaining CPU/memory/fuel limits and interruption mechanisms are future
 resource-governance work; the current runner is not a production sandbox for
 unbounded adversarial execution.

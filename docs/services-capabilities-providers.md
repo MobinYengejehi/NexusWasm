@@ -2,9 +2,26 @@
 
 Phase 09 introduced the host-side service foundation. The maintainer accepted
 Debug Static and Debug Shared builds and all seven regression suites. Phase 10
-registers OutputService, ArgumentsService, EnvironmentService, ClockService,
-and RandomService for a restricted WASI Preview 1 frontend. Filesystem,
-network, polling, GPU, audio, and input services remain deferred.
+registers StandardInputService, OutputService, ArgumentsService,
+EnvironmentService, ClockService, and RandomService for a restricted WASI
+Preview 1 frontend. Filesystem,
+network, polling, GPU, audio, and physical-device input services remain deferred.
+
+## StandardInputService
+
+`StandardInputService` is the semantic host capability behind WASI Preview 1
+`fd_read` on descriptor 0. Its provider receives a maximum byte count and
+returns an owned byte payload no larger than that count. The frontend caps each
+read at 1 MiB; providers may impose a stricter host-specific limit. A zero-length
+payload means EOF. A provider for an interactive terminal may block until bytes
+become available or the host closes the input stream. Non-blocking reads and
+readiness polling are deferred to the Poll Service phase. Guest pointers never cross the
+service boundary; the WASI frontend validates and snapshots every destination
+iovec before provider dispatch, then scatters returned bytes into Guest memory.
+
+The operation is named `stdin`, and registering the service does not grant it.
+Hosts must install a provider and explicitly grant the capability, just like
+other services.
 
 ## Service
 

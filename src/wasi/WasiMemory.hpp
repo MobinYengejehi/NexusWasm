@@ -3,6 +3,7 @@
 #ifndef NEXUSWASM_WASI_MEMORY_HEADER
 #define NEXUSWASM_WASI_MEMORY_HEADER
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -25,12 +26,19 @@ namespace nexus::detail
         Io = 29,
         NotSupported = 58,
         Overflow = 61,
-        IllegalSeek = 70,
+        Pipe = 70,
         NotCapable = 76
     };
 
     inline constexpr std::uint32_t WasiMaxIovecs = 1024;
-    inline constexpr std::size_t   WasiMaxWriteBytes = 1024 * 1024;
+    inline constexpr std::size_t   WasiMaxTransferBytes = 1024 * 1024;
+    inline constexpr std::size_t   WasiMaxWriteBytes = WasiMaxTransferBytes;
+
+    struct WasiIovec final
+    {
+        std::uint32_t offset = 0;
+        std::uint32_t length = 0;
+    };
 
     class WasiMemory final
     {
@@ -210,7 +218,7 @@ namespace nexus::detail
         }
 
         [[nodiscard]]
-        bool WriteFdstat(const std::uint32_t offset) const noexcept
+        bool WriteFdstat(const std::uint32_t offset, const bool readable = false) const noexcept
         {
             if (!Contains(offset, 24))
             {
@@ -218,7 +226,7 @@ namespace nexus::detail
             }
 
             // __wasi_fdstat_t: filetype at 0, flags at 2, rights at 8 and 16.
-            // Character device, no flags, FD_WRITE only, no inheriting rights.
+            // Character device, no flags, one direction-specific right, no inheriting rights.
             auto* data = m_pData + offset;
             for (std::size_t i = 0; i < 24; ++i)
             {
@@ -226,9 +234,123 @@ namespace nexus::detail
             }
 
             data[0] = 2;
-            data[8] = 0x40;
+            data[8] = readable ? 0x02 : 0x40; // FD_READ or FD_WRITE
 
             return true;
+        }
+
+        // Snapshot and validate every destination iovec before dispatching to a
+        // host provider. This prevents invalid guest memory from consuming a
+        // service call and prevents provider data from reaching unchecked memory.
+        [[nodiscard]]
+        WasiErrno GetWritableIovecs(
+            const std::uint32_t     iovecs,
+            const std::uint32_t     count,
+            const std::uint32_t     nread,
+            std::vector<WasiIovec>& entries,
+            std::uint32_t&          capacity
+        ) const
+        {
+            entries.clear();
+            capacity = 0;
+
+            if (count > WasiMaxIovecs)
+            {
+                return WasiErrno::TooBig;
+            }
+
+            if (!Contains(nread, 4) || (count != 0 && !Contains(iovecs, static_cast<std::uint64_t>(count) * 8)))
+            {
+                return WasiErrno::Fault;
+            }
+
+            std::vector<WasiIovec> validated;
+            validated.reserve(count);
+
+            std::uint64_t total = 0;
+
+            for (std::uint32_t i = 0; i < count; ++i)
+            {
+                const auto entry = static_cast<std::uint64_t>(iovecs) + static_cast<std::uint64_t>(i) * 8;
+                WasiIovec  item{};
+                if (!ReadU32(entry, item.offset) || !ReadU32(entry + 4, item.length))
+                {
+                    return WasiErrno::Fault;
+                }
+
+                if (item.length != 0 && !Contains(item.offset, item.length))
+                {
+                    return WasiErrno::Fault;
+                }
+
+                if (item.length > WasiMaxTransferBytes - total)
+                {
+                    return WasiErrno::TooBig;
+                }
+
+                total += item.length;
+                validated.push_back(item);
+            }
+
+            entries = std::move(validated);
+            capacity = static_cast<std::uint32_t>(total);
+
+            return WasiErrno::Success;
+        }
+
+        // Scatter an owned host payload into the previously validated guest
+        // buffers. All ranges are rechecked before the first guest byte changes.
+        [[nodiscard]]
+        bool WriteIovecs(
+            const std::vector<WasiIovec>& entries,
+            const std::uint32_t           nread,
+            const ServicePayload&         bytes
+        ) const noexcept
+        {
+            if (entries.size() > WasiMaxIovecs || !Contains(nread, 4) || bytes.size() > WasiMaxTransferBytes)
+            {
+                return false;
+            }
+
+            std::uint64_t totalCapacity = 0;
+            for (const auto& entry : entries)
+            {
+                if (entry.length != 0 && !Contains(entry.offset, entry.length))
+                {
+                    return false;
+                }
+
+                if (entry.length > WasiMaxTransferBytes - totalCapacity)
+                {
+                    return false;
+                }
+
+                totalCapacity += entry.length;
+            }
+
+            if (bytes.size() > totalCapacity)
+            {
+                return false;
+            }
+
+            std::size_t copied = 0;
+            for (const auto& entry : entries)
+            {
+                if (copied == bytes.size())
+                {
+                    break;
+                }
+
+                const auto remaining = bytes.size() - copied;
+                const auto count = (std::min)(static_cast<std::size_t>(entry.length), remaining);
+                if (count != 0)
+                {
+                    std::memcpy(m_pData + static_cast<std::size_t>(entry.offset), bytes.data() + copied, count);
+                    copied += count;
+                }
+            }
+
+            return copied == bytes.size() && WriteU32(nread, static_cast<std::uint32_t>(bytes.size()));
         }
 
         [[nodiscard]]

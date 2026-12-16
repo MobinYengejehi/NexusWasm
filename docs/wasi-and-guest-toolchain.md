@@ -8,18 +8,28 @@ restricted WASI Preview 1 command ABI.
 
 1. **10.1 — Guest Toolchain & Command Bootstrap:** WASI SDK 34 integration,
    `_start` and exported memory validation, isolated command Store, exit code.
-2. **10.2 — OutputService:** stdout/stderr, `fd_write`, `fd_fdstat_get`,
-   `fd_close`, `fd_seek`, and `proc_exit`.
+2. **10.2 — Standard Streams:** stdin through StandardInputService and
+   `fd_read`; stdout/stderr through OutputService and `fd_write`; descriptor
+   metadata, close, seek behavior, and `proc_exit`.
 3. **10.3 — Arguments & Environment:** `args_sizes_get`, `args_get`,
    `environ_sizes_get`, and `environ_get`.
 4. **10.4 — ClockService:** `clock_time_get` and `clock_res_get`.
 5. **10.5 — RandomService:** `random_get`.
-6. **10.6 — Standard C++ Integration & Acceptance:** SDK-built guest, WAT
-   coverage, capability/policy tests, memory validation, and static/shared
-   regression suites.
+6. **10.6 — Standard C++ Integration & Acceptance:** SDK-built guest using
+   `std::cin` / `std::getline`, `std::cout` / `std::cerr`, arguments/environment,
+   chrono and random facilities; WAT coverage, capability/policy tests, memory
+   validation, EOF/partial-read tests, and static/shared regression suites.
 
-Filesystem, stdin, sockets, polling, process management, WASI Component Model,
-shared-memory threading, and async WASI are explicitly outside this phase.
+Filesystem, sockets, polling/non-blocking I/O, process management, WASI
+Component Model, shared-memory threading, and async WASI are explicitly outside
+this phase. Standard input is synchronous; a host provider may block while
+waiting for input. Readiness/polling is deferred to the Network + Poll phase.
+
+WASI Preview 2 (0.2) and Preview 3 (0.3) are separate, versioned Component
+Model frontends over the shared Nexus Service Core; they are not extensions of
+the Preview 1 import table. Their WIT/Canonical ABI scope, native-async
+requirements, dependencies, and independent acceptance gates are tracked in
+the [WASI compatibility track](../ROADMAP.md#wasi-compatibility-track).
 
 ## Host setup
 
@@ -31,7 +41,10 @@ The host registers all Phase 10 contracts once at a Runtime scope:
 
 #include <chrono>
 #include <iostream>
+#include <memory>
+#include <mutex>
 #include <random>
+#include <sstream>
 
 using namespace nexus;
 
@@ -55,6 +68,18 @@ OutputService::DefineProvider(root.Value(),
         return output ? Result<void>{} : Result<void>{
             Error{ ErrorCode::ServiceProviderFailed, "Output failed." }
         };
+    });
+
+auto input = std::make_shared<std::istringstream>("hello from host\n");
+auto inputMutex = std::make_shared<std::mutex>();
+StandardInputService::DefineProvider(root.Value(),
+    [input, inputMutex](const RequestContext&, std::uint32_t maxBytes) -> Result<ServicePayload>
+    {
+        std::lock_guard<std::mutex> lock{ *inputMutex };
+        ServicePayload bytes(maxBytes);
+        input->read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(maxBytes));
+        bytes.resize(static_cast<std::size_t>(input->gcount()));
+        return bytes; // Empty payload after the final byte means EOF.
     });
 
 ArgumentsService::DefineProvider(root.Value(),
@@ -111,6 +136,8 @@ RandomService::DefineProvider(root.Value(),
 Each service needs its own explicit capability grant. For example:
 
 ```cpp
+root.Value().SetCapability(StandardInputService::Id(), Capability::Granted,
+    ServicePolicy{ { "stdin" }, 4, 1000 });
 root.Value().SetCapability(OutputService::Id(), Capability::Granted,
     ServicePolicy{ { "stdout", "stderr" }, 64 * 1024, 1000 });
 root.Value().SetCapability(ArgumentsService::Id(), Capability::Granted,
@@ -133,7 +160,7 @@ existing Phase 09 root-to-origin accounting chain.
 |---|---|---|
 | `fd_write` | Implemented | OutputService |
 | `fd_fdstat_get` | Implemented | Virtual character-device metadata |
-| `fd_close` | Implemented | Per-command stdout/stderr state |
+| `fd_close` | Implemented | Per-command stdin/stdout/stderr state |
 | `fd_seek` | Implemented as `SPIPE` for stdio | No seekable stream |
 | `args_sizes_get` | Implemented | ArgumentsService |
 | `args_get` | Implemented | ArgumentsService |
@@ -143,7 +170,7 @@ existing Phase 09 root-to-origin accounting chain.
 | `clock_res_get` | Implemented | ClockService |
 | `random_get` | Implemented | RandomService |
 | `proc_exit` | Implemented | Command exit status |
-| `fd_read` | Denied (`NOTCAPABLE`) | stdin is not exposed |
+| `fd_read` | Implemented | StandardInputService; fd 0 only |
 | `fd_prestat_get` / `fd_prestat_dir_name` | `BADF` | No preopened directory |
 | `fd_fdstat_set_flags` / `fd_filestat_get` | Denied (`NOTCAPABLE`) | No mutable/file descriptor metadata |
 
@@ -153,6 +180,12 @@ sockets, polling, process signals, and `sched_yield` are not implemented.
 
 ## Service contracts
 
+- `StandardInputService` exposes the semantic operation `stdin`. Its provider
+  receives the maximum requested byte count and returns up to that many owned
+  bytes. An empty payload means EOF. The frontend caps each read at 1 MiB;
+  providers may impose a stricter host-specific limit. A terminal provider may
+  block until input arrives or the stream closes; non-blocking readiness is not
+  part of this phase.
 - `OutputService` exposes the semantic operations `stdout` and `stderr`.
 - `ArgumentsService` returns a host-selected vector of NUL-free argument strings.
 - `EnvironmentService` returns host-selected name/value pairs; names cannot be
@@ -164,10 +197,14 @@ sockets, polling, process signals, and `sched_yield` are not implemented.
   bytes. NexusWasm does not silently seed a PRNG or select a host entropy source.
 
 The frontend bounds collections to 1024 entries and 1 MiB of transferred
-string/random/output data per operation. Guest pointer tables, strings,
-Iovec arrays, timestamps, and destination ranges are validated before access.
-Data is copied into owned host buffers before provider dispatch; providers do
-not receive raw Guest pointers.
+string/random/input/output data per operation. Guest pointer tables, strings,
+Iovec arrays, timestamps, and source/destination ranges are validated before
+access or provider dispatch. For `fd_read`, the complete iovec table and every
+writable Guest range are snapshotted and validated before the input provider is
+called; returned bytes are scattered across those validated buffers and
+`nread` is written afterward. Invalid Guest pointers do not reach or charge the
+provider. Data is copied through owned host buffers; providers never receive
+raw Guest pointers.
 
 Service errors are translated to WASI errno values. Capability, policy, quota,
 missing-provider, and unavailable-service errors become `NOTCAPABLE`; malformed

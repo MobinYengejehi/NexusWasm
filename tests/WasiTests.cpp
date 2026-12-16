@@ -2,6 +2,8 @@
 #include <nexuswasm/Runtime.hpp>
 #include <nexuswasm/WasiServices.hpp>
 
+#include <algorithm>
+
 #include "TestWat.hpp"
 
 #include <chrono>
@@ -120,6 +122,12 @@ namespace
                 return bytes;
             }
         ));
+        RequireResult(nexus::StandardInputService::DefineProvider(root,
+            [](const nexus::RequestContext&, const std::uint32_t) -> nexus::Result<nexus::ServicePayload>
+            {
+                return nexus::ServicePayload{}; // EOF for tests that do not supply input.
+            }
+        ));
 
         RequireResult(root.SetCapability(nexus::ArgumentsService::Id(), nexus::Capability::Granted,
             nexus::ServicePolicy{ { "args_sizes_get", "args_get" }, 64, 100 }));
@@ -129,6 +137,8 @@ namespace
             nexus::ServicePolicy{ { "clock_time_get", "clock_res_get" }, 32, 100 }));
         RequireResult(root.SetCapability(nexus::RandomService::Id(), nexus::Capability::Granted,
             nexus::ServicePolicy{ { "random_get" }, 16, 100 }));
+        RequireResult(root.SetCapability(nexus::StandardInputService::Id(), nexus::Capability::Granted,
+            nexus::ServicePolicy{ { "stdin" }, 4, 100 }));
     }
 
     void RunServiceTests()
@@ -143,6 +153,7 @@ namespace
         std::vector<std::string> environmentOperations;
         std::size_t clockCalls = 0;
         std::size_t randomCalls = 0;
+        std::size_t inputCalls = 0;
 
         RequireResult(nexus::ArgumentsService::DefineProvider(root,
             [&argumentCalls, &argumentOperations](const nexus::RequestContext& context) -> nexus::Result<std::vector<std::string>>
@@ -179,6 +190,16 @@ namespace
                 return bytes;
             }
         ));
+        RequireResult(nexus::StandardInputService::DefineProvider(root,
+            [&inputCalls](const nexus::RequestContext& context, const std::uint32_t maxByteCount) -> nexus::Result<nexus::ServicePayload>
+            {
+                ++inputCalls;
+                Require(context.service == nexus::StandardInputService::Id(), "Standard input service identity");
+                Require(context.operation == "stdin", "Standard input operation identity");
+                Require(maxByteCount == 8, "Standard input requested capacity");
+                return inputCalls == 1 ? nexus::ServicePayload{ 'h', 'e', 'l', 'l', 'o' } : nexus::ServicePayload{};
+            }
+        ));
 
         RequireResult(root.SetCapability(nexus::ArgumentsService::Id(), nexus::Capability::Granted,
             nexus::ServicePolicy{ { "args_sizes_get", "args_get" }, 64, 20 }));
@@ -188,6 +209,8 @@ namespace
             nexus::ServicePolicy{ { "clock_time_get", "clock_res_get" }, 32, 20 }));
         RequireResult(root.SetCapability(nexus::RandomService::Id(), nexus::Capability::Granted,
             nexus::ServicePolicy{ { "random_get" }, 16, 20 }));
+        RequireResult(root.SetCapability(nexus::StandardInputService::Id(), nexus::Capability::Granted,
+            nexus::ServicePolicy{ { "stdin" }, 4, 100 }));
 
         auto module = CompileFixture(runtime, "services.wat");
         auto realm = Take(runtime.CreateRealm());
@@ -210,6 +233,20 @@ namespace
         auto deniedClock = CompileFixture(runtime, "denied_clock.wat");
         Require(Take(restricted.MainDomain().RunWasiCommand(deniedClock)) == 0, "Clock capability denial was not translated to NOTCAPABLE");
         Require(clockCalls == 2, "Denied clock request reached the provider");
+
+        auto stdinModule = CompileFixture(runtime, "stdin.wat");
+        Require(Take(program.MainDomain().RunWasiCommand(stdinModule)) == 0, "WASI stdin guest failed");
+        Require(inputCalls == 2, "Standard input did not deliver bytes and EOF");
+        Require(Take(root.GetResourceAccount(nexus::StandardInputService::Id())).usedCalls == 2,
+            "Standard input call accounting");
+
+        auto deniedInputProgram = Take(realm.CreateProgram());
+        auto deniedInputScope = Take(deniedInputProgram.Services());
+        RequireResult(deniedInputScope.SetCapability(nexus::StandardInputService::Id(), nexus::Capability::Denied, {}));
+        auto deniedInputModule = CompileFixture(runtime, "stdin_denied.wat");
+        Require(Take(deniedInputProgram.MainDomain().RunWasiCommand(deniedInputModule)) == 0,
+            "Standard input capability denial was not translated to NOTCAPABLE");
+        Require(inputCalls == 2, "Denied standard input request reached provider");
     }
 
     void RunTests(const char* guestPath)
@@ -275,9 +312,12 @@ namespace
         Require(Take(failing.MainDomain().RunWasiCommand(output)) == 29, "Provider exception maps to IO");
 
         const auto before = Take(root.GetResourceAccount(nexus::OutputService::Id())).usedCalls;
+        const auto inputBefore = Take(root.GetResourceAccount(nexus::StandardInputService::Id())).usedCalls;
         auto invalid = CompileFixture(runtime, "invalid_memory.wat");
         Require(Take(program.MainDomain().RunWasiCommand(invalid)) == 0, "Invalid guest ABI checks");
-        Require(Take(root.GetResourceAccount(nexus::OutputService::Id())).usedCalls == before, "Invalid pointers charged quota");
+        Require(Take(root.GetResourceAccount(nexus::OutputService::Id())).usedCalls == before, "Invalid output pointers charged quota");
+        Require(Take(root.GetResourceAccount(nexus::StandardInputService::Id())).usedCalls == inputBefore,
+            "Invalid input pointers charged quota");
 
         auto exit = CompileFixture(runtime, "exit.wat");
         Require(Take(program.MainDomain().RunWasiCommand(exit)) == 37, "proc_exit is not a trap result");
@@ -345,7 +385,28 @@ namespace
                     return nexus::WasiEnvironment{ { "APP_MODE", "safe" } };
                 }
             ));
-            Require(Take(cppProgram.MainDomain().RunWasiCommand(guest)) == 0, "Standard C++ guest failed");
+            std::string guestInput = "hello from host\n";
+            std::size_t guestInputOffset = 0;
+            RequireResult(nexus::StandardInputService::DefineProvider(cppScope,
+                [&guestInput, &guestInputOffset](const nexus::RequestContext&, const std::uint32_t maxByteCount) -> nexus::Result<nexus::ServicePayload>
+                {
+                    const auto remaining = guestInput.size() - guestInputOffset;
+                    const auto count = (std::min)(remaining, static_cast<std::size_t>(maxByteCount));
+                    const auto chunk = guestInput.substr(guestInputOffset, count);
+                    guestInputOffset += count;
+                    return nexus::ServicePayload(chunk.begin(), chunk.end());
+                }
+            ));
+            RequireResult(cppScope.SetCapability(nexus::StandardInputService::Id(), nexus::Capability::Granted,
+                nexus::ServicePolicy{ { "stdin" }, 4, 100 }));
+            const auto guestExitCode = Take(cppProgram.MainDomain().RunWasiCommand(guest));
+            if (guestExitCode != 0)
+            {
+                throw std::runtime_error{
+                    "Standard C++ guest exited with code " + std::to_string(guestExitCode)
+                };
+            }
+            Require(guestInputOffset == guestInput.size(), "std::getline did not consume standard input");
             Require(cppCapture.stdoutText == "Hello from NexusWasm: 3\n", "std::cout did not reach provider");
             Require(cppCapture.stderrText == "stderr works\n", "std::cerr did not reach provider");
         }

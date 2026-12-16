@@ -54,9 +54,37 @@ namespace
         Require(memory.ReadIovecs(0xffffffffu, 0, 20, bytes) == WasiErrno::Success && bytes.empty(), "Zero iovecs");
         Require(!memory.Contains(0xffffffffffffffffull, 2), "64-bit offset overflow");
 
+        // Read-side iovecs are validated and snapshotted before a host provider runs.
+        Require(memory.WriteU32(24, 300) && memory.WriteU32(28, 3), "Read iovec descriptor");
+        Require(memory.WriteU32(32, 400) && memory.WriteU32(36, 5), "Second read iovec descriptor");
+        std::vector<nexus::detail::WasiIovec> writable;
+        std::uint32_t writableCapacity = 0;
+        Require(memory.GetWritableIovecs(24, 2, 44, writable, writableCapacity) == WasiErrno::Success,
+            "Writable iovec validation");
+        Require(writableCapacity == 8 && writable.size() == 2, "Writable iovec capacity");
+        const nexus::ServicePayload inputBytes{ 'h', 'e', 'l', 'l', 'o' };
+        Require(memory.WriteIovecs(writable, 44, inputBytes), "Scatter input payload");
+        Require(data[300] == 'h' && data[301] == 'e' && data[302] == 'l', "First input iovec");
+        Require(data[400] == 'l' && data[401] == 'o', "Second input iovec");
+        Require(memory.ReadU32(44, size) && size == 5, "nread count");
+        Require(memory.GetWritableIovecs(65532, 1, 44, writable, writableCapacity) == WasiErrno::Fault,
+            "Invalid iovec table accepted");
+        Require(memory.WriteU32(24, 65535) && memory.WriteU32(28, 2), "Invalid input destination");
+        Require(memory.GetWritableIovecs(24, 1, 44, writable, writableCapacity) == WasiErrno::Fault,
+            "Out-of-bounds input destination accepted");
+        Require(memory.GetWritableIovecs(24, 1, 65535, writable, writableCapacity) == WasiErrno::Fault,
+            "Invalid nread pointer accepted");
+        Require(memory.WriteU32(24, 300) && memory.WriteU32(28, 3), "Restore read iovec");
+        Require(memory.GetWritableIovecs(24, 1, 44, writable, writableCapacity) == WasiErrno::Success,
+            "Restore valid read iovec");
+        Require(!memory.WriteIovecs(writable, 44, nexus::ServicePayload{ 1, 2, 3, 4 }),
+            "Input payload larger than iovec capacity accepted");
+
         Require(memory.WriteFdstat(32), "fdstat");
         Require(data[32] == 2 && data[40] == 0x40, "fdstat ABI layout");
         Require(std::all_of(data.begin() + 41, data.begin() + 56, [](const auto value) { return value == 0; }), "Zero fdstat padding and rights");
+        Require(memory.WriteFdstat(64, true), "stdin fdstat");
+        Require(data[64] == 2 && data[72] == 0x02, "stdin exposes FD_READ right");
         Require(!memory.WriteFdstat(65520), "Truncated fdstat");
 
         Require(memory.WriteU64(64, 0x0102030405060708ull), "Write little-endian u64");

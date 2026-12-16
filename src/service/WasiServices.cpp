@@ -355,6 +355,104 @@ namespace nexus
         }
     }
 
+    ServiceId StandardInputService::Id()
+    {
+        return ServiceId{ "nexus.standard_input" };
+    }
+
+    FrontendId StandardInputService::WasiPreview1Frontend()
+    {
+        return FrontendId{ "wasi_snapshot_preview1", 1 };
+    }
+
+    Result<void> StandardInputService::Register(const ServiceScope& runtime)
+    {
+        return ::nexus::Register(runtime, Id(), Version(), { "stdin" });
+    }
+
+    Result<void> StandardInputService::DefineProvider(const ServiceScope& scope, StandardInputProvider provider)
+    {
+        if (!provider)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Standard input provider cannot be empty."
+            };
+        }
+
+        return scope.DefineProvider(
+            Id(),
+            Version(),
+            [provider = std::move(provider)](const RequestContext& context, const ServicePayload& payload) -> Result<ServicePayload>
+            {
+                std::size_t   offset = 0;
+                std::uint32_t maxByteCount = 0;
+                if (!ReadU32(payload, offset, maxByteCount) || offset != payload.size() || maxByteCount > MaxCollectionBytes)
+                {
+                    return Error{
+                        ErrorCode::InvalidServiceRequest,
+                        "Malformed standard input request."
+                    };
+                }
+
+                auto bytes = provider(context, maxByteCount);
+                if (!bytes)
+                {
+                    return bytes.GetError();
+                }
+
+                if (bytes.Value().size() > maxByteCount)
+                {
+                    return Error{
+                        ErrorCode::ServiceProviderFailed,
+                        "Standard input provider returned more bytes than requested."
+                    };
+                }
+
+                return std::move(bytes).Value();
+            }
+        );
+    }
+
+    Result<ServicePayload> StandardInputService::Read(
+        const ServiceScope& scope,
+        const FrontendId&   frontend,
+        const std::uint32_t maxByteCount
+    )
+    {
+        if (maxByteCount > MaxCollectionBytes)
+        {
+            return Error{
+                ErrorCode::InvalidServiceRequest,
+                "Standard input request exceeds the transfer limit."
+            };
+        }
+
+        if (maxByteCount == 0)
+        {
+            return ServicePayload{};
+        }
+
+        ServicePayload request;
+        AppendU32(request, maxByteCount);
+
+        auto response = Dispatch(scope, Id(), Version(), frontend, "stdin", std::move(request));
+        if (!response)
+        {
+            return response.GetError();
+        }
+
+        if (response.Value().size() > maxByteCount)
+        {
+            return Error{
+                ErrorCode::ServiceProviderFailed,
+                "Standard input provider returned more bytes than requested."
+            };
+        }
+
+        return std::move(response).Value();
+    }
+
     ServiceId ClockService::Id()
     {
         return ServiceId{ "nexus.clock" };
@@ -704,6 +802,12 @@ namespace nexus
 
     Result<void> RegisterWasiServices(const ServiceScope& runtime)
     {
+        auto input = StandardInputService::Register(runtime);
+        if (!input)
+        {
+            return input.GetError();
+        }
+
         auto output = OutputService::Register(runtime);
         if (!output)
         {

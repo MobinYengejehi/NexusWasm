@@ -25,11 +25,24 @@ namespace nexus::detail
             ServiceScope                 services;
             std::optional<std::uint32_t> exitCode;
 
+            bool stdinOpen = true;
             bool stdoutOpen = true;
             bool stderrOpen = true;
 
             [[nodiscard]]
             bool IsOpen(const std::uint32_t fd) const noexcept
+            {
+                return (fd == 0 && stdinOpen) || (fd == 1 && stdoutOpen) || (fd == 2 && stderrOpen);
+            }
+
+            [[nodiscard]]
+            bool IsReadable(const std::uint32_t fd) const noexcept
+            {
+                return fd == 0 && stdinOpen;
+            }
+
+            [[nodiscard]]
+            bool IsWritable(const std::uint32_t fd) const noexcept
             {
                 return (fd == 1 && stdoutOpen) || (fd == 2 && stderrOpen);
             }
@@ -97,7 +110,7 @@ namespace nexus::detail
             const std::uint32_t nwritten
         )
         {
-            if (!state.IsOpen(fd))
+            if (!state.IsWritable(fd))
             {
                 return WasiErrno::BadFile;
             }
@@ -132,6 +145,57 @@ namespace nexus::detail
             // No guest pointer reaches the provider. Output is copied into an
             // owned payload before the service boundary is crossed.
             return view->WriteU32(nwritten, size) ? WasiErrno::Success : WasiErrno::Fault;
+        }
+
+        [[nodiscard]]
+        WasiErrno ReadInput(
+            CommandState&       state,
+            wasmtime_caller_t*  caller,
+            const std::uint32_t fd,
+            const std::uint32_t iovecs,
+            const std::uint32_t count,
+            const std::uint32_t nread
+        )
+        {
+            if (!state.IsReadable(fd))
+            {
+                return WasiErrno::BadFile;
+            }
+
+            ExternGuard memory;
+            const auto  view = GetMemory(caller, memory);
+            if (!view)
+            {
+                return WasiErrno::Fault;
+            }
+
+            std::vector<WasiIovec> destinations;
+            std::uint32_t          capacity = 0;
+            const auto             validation = view->GetWritableIovecs(iovecs, count, nread, destinations, capacity);
+            if (validation != WasiErrno::Success)
+            {
+                return validation;
+            }
+
+            // A zero-capacity read succeeds without dispatching a provider.
+            if (capacity == 0)
+            {
+                return view->WriteU32(nread, 0) ? WasiErrno::Success : WasiErrno::Fault;
+            }
+
+            auto bytes = StandardInputService::Read(
+                state.services,
+                StandardInputService::WasiPreview1Frontend(),
+                capacity
+            );
+            if (!bytes)
+            {
+                return MapServiceError(bytes.GetError().Code());
+            }
+
+            // The service contract guarantees bytes.size() <= capacity. The
+            // memory helper still revalidates all ranges before writing.
+            return view->WriteIovecs(destinations, nread, bytes.Value()) ? WasiErrno::Success : WasiErrno::Fault;
         }
 
         [[nodiscard]]
@@ -200,6 +264,7 @@ namespace nexus::detail
         enum class Operation
         {
             Write,
+            Read,
             Fdstat,
             Close,
             Seek,
@@ -231,7 +296,7 @@ namespace nexus::detail
             auto& state = *static_cast<CommandState*>(environment);
 
             constexpr std::size_t expectedArguments = (
-                operation == Operation::Write || operation == Operation::Seek ? 4 :
+                operation == Operation::Write || operation == Operation::Read || operation == Operation::Seek ? 4 :
                 operation == Operation::ClockTime ? 3 :
                 operation == Operation::Fdstat || operation == Operation::ArgumentsSizes ||
                 operation == Operation::ArgumentsGet || operation == Operation::EnvironmentSizes ||
@@ -269,6 +334,10 @@ namespace nexus::detail
                     {
                         status = WriteOutput(state, caller, arg(0), arg(1), arg(2), arg(3));
                     }
+                    else if constexpr (operation == Operation::Read)
+                    {
+                        status = ReadInput(state, caller, arg(0), arg(1), arg(2), arg(3));
+                    }
                     else if constexpr (operation == Operation::Fdstat)
                     {
                         if (!state.IsOpen(arg(0)))
@@ -279,7 +348,7 @@ namespace nexus::detail
                         {
                             ExternGuard memory;
                             const auto  view = GetMemory(caller, memory);
-                            status = view && view->WriteFdstat(arg(1)) ? WasiErrno::Success : WasiErrno::Fault;
+                            status = view && view->WriteFdstat(arg(1), arg(0) == 0) ? WasiErrno::Success : WasiErrno::Fault;
                         }
                     }
                     else if constexpr (operation == Operation::Close)
@@ -290,7 +359,11 @@ namespace nexus::detail
                         }
                         else
                         {
-                            if (arg(0) == 1)
+                            if (arg(0) == 0)
+                            {
+                                state.stdinOpen = false;
+                            }
+                            else if (arg(0) == 1)
                             {
                                 state.stdoutOpen = false;
                             }
@@ -304,7 +377,7 @@ namespace nexus::detail
                     }
                     else if constexpr (operation == Operation::Seek)
                     {
-                        status = state.IsOpen(arg(0)) ? WasiErrno::IllegalSeek : WasiErrno::BadFile;
+                        status = state.IsOpen(arg(0)) ? WasiErrno::Pipe : WasiErrno::BadFile;
                     }
                     else if constexpr (operation == Operation::ArgumentsSizes)
                     {
@@ -526,7 +599,7 @@ namespace nexus::detail
                 { "clock_time_get", { WASM_I32, WASM_I64, WASM_I32 }, true, &Invoke<Operation::ClockTime> },
                 { "clock_res_get", { WASM_I32, WASM_I32 }, true, &Invoke<Operation::ClockResolution> },
                 { "random_get", { WASM_I32, WASM_I32 }, true, &Invoke<Operation::Random> },
-                { "fd_read", { WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, true, &Invoke<Operation::Denied> },
+                { "fd_read", { WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, true, &Invoke<Operation::Read> },
                 { "fd_prestat_get", { WASM_I32, WASM_I32 }, true, &Invoke<Operation::BadFile> },
                 { "fd_prestat_dir_name", { WASM_I32, WASM_I32, WASM_I32 }, true, &Invoke<Operation::BadFile> },
                 { "fd_fdstat_set_flags", { WASM_I32, WASM_I32 }, true, &Invoke<Operation::Denied> },
@@ -621,7 +694,7 @@ namespace nexus::detail
             }
 
             // State must outlive the private Store and Linker callbacks.
-            CommandState state{ std::move(services), std::nullopt, true, true };
+            CommandState state{ std::move(services), std::nullopt, true, true, true };
             StorePtr     store{ wasmtime_store_new(engine->engine.get(), nullptr, nullptr) };
             LinkerPtr    linker{ wasmtime_linker_new(engine->engine.get()) };
             if (!store || !linker)

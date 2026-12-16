@@ -1,5 +1,6 @@
 (module
     (import "wasi_snapshot_preview1" "fd_write" (func $write (param i32 i32 i32 i32) (result i32)))
+    (import "wasi_snapshot_preview1" "fd_read" (func $read (param i32 i32 i32 i32) (result i32)))
     (import "wasi_snapshot_preview1" "fd_fdstat_get" (func $stat (param i32 i32) (result i32)))
     (import "wasi_snapshot_preview1" "fd_close" (func $close (param i32) (result i32)))
     (import "wasi_snapshot_preview1" "args_sizes_get" (func $args (param i32 i32) (result i32)))
@@ -30,6 +31,11 @@
         (call $check (call $env (i32.const 48) (i32.const 52)) (i32.const 0))
         (call $check (i32.load (i32.const 48)) (i32.const 0))
         (call $check (i32.load (i32.const 52)) (i32.const 0))
+        ;; fd_read validates the iovec table and all destination ranges before dispatch.
+        (call $check (call $read (i32.const 0) (i32.const 65532) (i32.const 1) (i32.const 48)) (i32.const 21))
+        (i32.store (i32.const 16) (i32.const 65535))
+        (i32.store (i32.const 20) (i32.const 2))
+        (call $check (call $read (i32.const 0) (i32.const 16) (i32.const 1) (i32.const 48)) (i32.const 21))
         (call $check (call $random (i32.const 65535) (i32.const 16)) (i32.const 21))
         (call $check (call $close (i32.const 1)) (i32.const 0))
         (call $check (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 48)) (i32.const 8))

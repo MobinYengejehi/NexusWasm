@@ -48,6 +48,7 @@ namespace
         std::size_t environmentCalls = 0;
         std::size_t clockCalls = 0;
         std::size_t randomCalls = 0;
+        std::size_t inputCalls = 0;
 
         RequireResult(nexus::ArgumentsService::DefineProvider(root,
             [&argumentCalls](const nexus::RequestContext& context) -> nexus::Result<std::vector<std::string>>
@@ -93,6 +94,16 @@ namespace
                 return bytes;
             }
         ));
+        RequireResult(nexus::StandardInputService::DefineProvider(root,
+            [&inputCalls](const nexus::RequestContext& context, const std::uint32_t maxByteCount) -> nexus::Result<nexus::ServicePayload>
+            {
+                ++inputCalls;
+                Require(context.service == nexus::StandardInputService::Id(), "Standard input service identity");
+                Require(context.operation == "stdin", "Standard input operation");
+                Require(maxByteCount == 4, "Standard input maximum byte count");
+                return nexus::ServicePayload{ 0x41, 0x00, 0xff };
+            }
+        ));
 
         RequireResult(root.SetCapability(nexus::ArgumentsService::Id(), nexus::Capability::Granted,
             nexus::ServicePolicy{ { "args_get", "args_sizes_get" }, 16, 10 }));
@@ -102,6 +113,8 @@ namespace
             nexus::ServicePolicy{ { "clock_time_get", "clock_res_get" }, 32, 10 }));
         RequireResult(root.SetCapability(nexus::RandomService::Id(), nexus::Capability::Granted,
             nexus::ServicePolicy{ { "random_get" }, 16, 10 }));
+        RequireResult(root.SetCapability(nexus::StandardInputService::Id(), nexus::Capability::Granted,
+            nexus::ServicePolicy{ { "stdin" }, 4, 10 }));
 
         const auto frontend = nexus::ArgumentsService::WasiPreview1Frontend();
         const auto arguments = Take(nexus::ArgumentsService::Get(instance, frontend));
@@ -117,12 +130,22 @@ namespace
         Require(Take(root.GetResourceAccount(nexus::EnvironmentService::Id())).usedCalls == 1, "Environment call accounting");
         Require(Take(root.GetResourceAccount(nexus::ClockService::Id())).usedCalls == 2, "Clock call accounting");
         Require(Take(root.GetResourceAccount(nexus::RandomService::Id())).usedCalls == 1, "Random call accounting");
+        Require(Take(nexus::StandardInputService::Read(instance, nexus::StandardInputService::WasiPreview1Frontend(), 4)) ==
+            nexus::ServicePayload{ 0x41, 0x00, 0xff }, "Standard input binary round trip");
+        Require(inputCalls == 1, "Standard input provider call count");
+        Require(Take(root.GetResourceAccount(nexus::StandardInputService::Id())).usedCalls == 1,
+            "Standard input call accounting");
 
         auto restricted = Take(program.CreateChild());
         RequireResult(restricted.SetCapability(nexus::ClockService::Id(), nexus::Capability::Denied, {}));
         auto denied = nexus::ClockService::GetTime(restricted, nexus::ClockService::WasiPreview1Frontend(), nexus::WasiClockId::Realtime, 0);
         Require(!denied && denied.GetError().Code() == nexus::ErrorCode::ServiceCapabilityDenied, "Explicit clock denial was bypassed");
         Require(clockCalls == 2, "Denied clock request reached provider");
+        RequireResult(restricted.SetCapability(nexus::StandardInputService::Id(), nexus::Capability::Denied, {}));
+        auto deniedInput = nexus::StandardInputService::Read(restricted, nexus::StandardInputService::WasiPreview1Frontend(), 4);
+        Require(!deniedInput && deniedInput.GetError().Code() == nexus::ErrorCode::ServiceCapabilityDenied,
+            "Explicit standard input denial was bypassed");
+        Require(inputCalls == 1, "Denied standard input reached provider");
     }
 
     void TestProviderAndContractFailures()
@@ -152,6 +175,20 @@ namespace
         ));
         auto invalid = nexus::EnvironmentService::Get(other, nexus::EnvironmentService::WasiPreview1Frontend());
         Require(!invalid && invalid.GetError().Code() == nexus::ErrorCode::InvalidServiceRequest, "Invalid environment name accepted");
+
+        auto oversizedInput = Take(nexus::ServiceScope::CreateRoot());
+        RequireResult(nexus::RegisterWasiServices(oversizedInput));
+        RequireResult(oversizedInput.SetCapability(nexus::StandardInputService::Id(), nexus::Capability::Granted,
+            nexus::ServicePolicy{ { "stdin" }, 4, 4 }));
+        RequireResult(nexus::StandardInputService::DefineProvider(oversizedInput,
+            [](const nexus::RequestContext&, const std::uint32_t) -> nexus::Result<nexus::ServicePayload>
+            {
+                return nexus::ServicePayload{ 1, 2, 3, 4, 5 };
+            }
+        ));
+        auto oversized = nexus::StandardInputService::Read(oversizedInput, nexus::StandardInputService::WasiPreview1Frontend(), 4);
+        Require(!oversized && oversized.GetError().Code() == nexus::ErrorCode::ServiceProviderFailed,
+            "Oversized standard input provider response accepted");
 
         auto noProvider = Take(nexus::ServiceScope::CreateRoot());
         RequireResult(nexus::RegisterWasiServices(noProvider));

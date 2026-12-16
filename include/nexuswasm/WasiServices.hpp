@@ -16,6 +16,40 @@
 
 namespace nexus
 {
+    // The provider returns up to maxByteCount bytes. An empty payload means
+    // end-of-file. Providers that represent an interactive terminal may block
+    // until bytes are available or the input stream is closed.
+    using StandardInputProvider = std::function<Result<ServicePayload>(const RequestContext&, std::uint32_t maxByteCount)>;
+
+    class NEXUSWASM_API StandardInputService final
+    {
+    public:
+        [[nodiscard]]
+        static ServiceId Id();
+
+        [[nodiscard]]
+        static constexpr std::uint32_t Version() noexcept
+        {
+            return 1;
+        }
+
+        [[nodiscard]]
+        static FrontendId WasiPreview1Frontend();
+
+        [[nodiscard]]
+        static Result<void> Register(const ServiceScope& runtime);
+
+        [[nodiscard]]
+        static Result<void> DefineProvider(const ServiceScope& scope, StandardInputProvider provider);
+
+        [[nodiscard]]
+        static Result<ServicePayload> Read(
+            const ServiceScope& scope,
+            const FrontendId&   frontend,
+            std::uint32_t       maxByteCount
+        );
+    };
+
     enum class WasiClockId : std::uint32_t
     {
         Realtime = 0,

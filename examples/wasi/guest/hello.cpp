@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <random>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -16,6 +17,12 @@ int main(int argc, char** argv)
     if (mode == nullptr || std::string_view{ mode } != "safe")
     {
         return 12;
+    }
+
+    std::string inputLine;
+    if (!std::getline(std::cin, inputLine) || inputLine != "hello from host")
+    {
+        return 14;
     }
 
     const auto wallClock = std::chrono::system_clock::now();

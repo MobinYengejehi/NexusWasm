@@ -83,22 +83,24 @@ Target:
 
 ```cpp
 std::cout << "hello\n";
+std::string line;
+std::getline(std::cin, line);
 ```
 
-must flow through Nexus OutputService while remaining standard C++ guest code. The same phase also supplies host-controlled arguments, environment, clocks, and random bytes through independent semantic services.
+must flow through Nexus Standard Streams services while remaining standard C++ guest code. The same phase also supplies host-controlled arguments, environment, clocks, and random bytes through independent semantic services.
 
 #### Phase 10 increments
 
 - **10.1 — Guest Toolchain & Command Bootstrap:** WASI SDK integration, `wasm32-wasip1` build, `_start` validation, isolated command Store, and exit-code handling.
-- **10.2 — OutputService & Standard Streams:** `fd_write`, `fd_fdstat_get`, `fd_close`, `fd_seek`, and `proc_exit`, with stdout/stderr routed through service authorization and providers.
+- **10.2 — Standard Streams:** `fd_read` and `fd_write`, `fd_fdstat_get`, `fd_close`, `fd_seek`, and `proc_exit`; stdin is backed by StandardInputService, while stdout/stderr are backed by OutputService. All three standard descriptors remain host-controlled.
 - **10.3 — Arguments & Environment:** `args_sizes_get`, `args_get`, `environ_sizes_get`, and `environ_get`, backed by separate host-configurable ArgumentsService and EnvironmentService providers.
 - **10.4 — ClockService:** `clock_time_get` and `clock_res_get`, with explicit clock IDs and host-provided nanosecond values.
 - **10.5 — RandomService:** `random_get`, with host-supplied bytes and strict guest-memory and request-size validation.
-- **10.6 — Standard C++ Integration & Acceptance:** ordinary C++ guest coverage for iostream, arguments/environment, chrono and random facilities where supported by the selected WASI SDK; static/shared builds, WAT tests, service-policy tests, and adversarial memory validation.
+- **10.6 — Standard C++ Integration & Acceptance:** ordinary C++ guest coverage for `std::cin` / `std::getline`, `std::cout` / `std::cerr`, arguments/environment, chrono and random facilities where supported by the selected WASI SDK; static/shared builds, WAT tests, service-policy tests, EOF/partial-read behavior, and adversarial memory validation.
 
 All service registration, provider selection, capability grants, policy restrictions, and call accounting remain host-controlled. Registration does not grant permission, and no ambient host environment, clock, entropy source, filesystem, or network is inherited implicitly.
 
-**Explicitly outside Phase 10:** stdin, filesystem/path operations, sockets, polling, process spawning/signals, WASI Preview 2/3 Component Model, shared-memory threads, and async WASI. Filesystem and Network remain Phases 13 and 14; shared-memory and threading work remains Phases 15–17.
+**Explicitly outside Phase 10:** filesystem/path operations, sockets, polling/non-blocking I/O, process spawning/signals, WASI Preview 2/3 Component Model, shared-memory threads, and async WASI. Standard input is included through a synchronous, host-provided `fd_read` path; blocking readiness and polling remain deferred. Filesystem and Network remain Phases 13 and 14; shared-memory and threading work remains Phases 15–17. Preview 2 and Preview 3 are tracked as separate compatibility milestones below, not as extensions to the Preview 1 command ABI.
 
 ### ⏳ 11 — Cross-Program Interoperability
 
@@ -144,6 +146,60 @@ Support WASI filesystem frontends with replaceable providers and virtual mounts.
 ### ⏳ 14 — Network Service + Poll Service
 
 Support standard networking with granular host policy and portable readiness/polling semantics.
+
+---
+
+## WASI compatibility track
+
+WASI Preview 1, Preview 2, and Preview 3 are three distinct guest ABI generations. They must coexist as independently versioned frontends over one shared Nexus Service Core; Preview 2/3 must not be implemented by expanding the Preview 1 import table or by bypassing service authorization.
+
+The shared core remains responsible for semantic service identity, capability checks, policy, provider selection, resource accounting, and host-controlled resource lifetimes. Each WASI generation owns its own ABI adapter, type validation, resource-handle rules, and conformance suite. The WASI specification version, guest toolchain/SDK target, and Wasmtime backend version must be tracked separately. As of this roadmap revision (2026-12-16), WASI 0.3 is the current stable release; WASI 0.2 remains a required compatibility target because existing toolchains and components may still use it.
+
+### ⏳ WASI 0.2 — Component Model Frontend (Preview 2)
+
+Implement the WASI 0.2 component-based ABI while retaining Preview 1 compatibility.
+
+Primary goals:
+
+- Component Model binary validation, instantiation, composition, and linking through the selected Wasmtime backend.
+- WIT package, interface, world, and version resolution; stable contract pinning; and generated/bound interface metadata.
+- Canonical ABI lift/lower for supported value types, strings, lists, records, variants, flags, tuples, results, resources, and handles.
+- Component resource ownership, borrowing, drop/lifecycle rules, and safe mapping to Nexus typed opaque handles and service scopes.
+- Versioned frontends for the selected stable WASI 0.2 interfaces, including CLI, clocks, random, I/O, filesystem, sockets, and HTTP as their underlying Nexus services become available.
+- Explicit host authorization for every imported interface/resource. WIT declarations and component composition must never grant host capability by themselves.
+- Compatibility and adapter tests for Preview 1 core modules and Preview 2 components without conflating their execution models.
+
+**Dependencies:** the Phase 09 service foundation, Phase 10 Preview 1 baseline, and Component Model support in the Wasmtime backend. Full filesystem and socket interface coverage is gated on Phases 13 and 14 respectively. Preview 2's `wasi:io` pollable/stream model must use explicit readiness and resource-lifecycle semantics; it must not be approximated with blocking calls.
+
+**Acceptance:** official Component Model/WASI validation and conformance fixtures; WIT type/world resolution; Canonical ABI round trips; component composition and resource lifecycle tests; capability/policy/quota denial tests; adversarial handle and memory tests; and a language/toolchain compatibility matrix. Preview 2 remains a supported compatibility target even though Preview 3 supersedes it.
+
+### ⏳ WASI 0.3 — Native Async Component Frontend (Preview 3)
+
+Implement the WASI 0.3 component ABI on top of Preview 2's Component Model foundation, while retaining Preview 1 and Preview 2 execution compatibility.
+
+Primary goals:
+
+- Canonical ABI support for `async func`, `future<T>`, and `stream<T>` with correct lift/lower, scheduling, and ownership semantics.
+- Native asynchronous component imports/exports integrated with the completed Phase 07 Wasmtime-native async execution model; no `std::async`, Asyncify, or second ad-hoc scheduler.
+- Readiness and wake-up propagation across composed component boundaries, including cancellation, backpressure, reentrancy, failure propagation, and shutdown.
+- Preview 3 versions of standard I/O and HTTP interfaces, including byte streams for stdin/stdout/stderr and asynchronous HTTP handlers; do not model Preview 3 by wrapping Preview 2 `wasi:io` pollables.
+- Async service-provider contracts that preserve Nexus capability checks, policy enforcement, resource accounting, and component resource lifetimes while operations are suspended.
+- Coexistence tests proving that Preview 1 modules, Preview 2 components, and Preview 3 components can run under one Runtime without ABI confusion or authority leakage.
+
+**Dependencies:** Preview 2 Component Model frontend, Phase 07 native async execution, and the relevant service backends (especially Phases 13–14 for filesystem/network interfaces). Native async is not equivalent to shared-memory threading or `std::thread` support.
+
+**Incremental feature policy:** pin and test explicit WASI 0.3.x revisions. Features adopted after 0.3.0 (including `map<K, V>` and `implements`/`external-id` in 0.3.1, and cooperative-threading built-ins in 0.3.3) are enabled only when the corresponding Component Model feature gate, Wasmtime backend, toolchain support, and conformance tests are all available. Cooperative threading remains a separately gated follow-on increment after Phases 15–16 establish the required shared-memory/threading foundation; it does not become an implicit promise of standard C++ multithreading in Phase 16 or a prerequisite for the baseline Preview 3 native-async frontend.
+
+**Acceptance:** official WASI 0.3 and Component Model fixtures; async Canonical ABI tests; `future`/`stream` completion, cancellation, backpressure, and cross-component wake-up tests; resource-lifetime and security tests; and per-language/toolchain conformance reporting. A passing Preview 2 suite does not imply Preview 3 conformance, and vice versa.
+
+### WASI compatibility and toolchain policy
+
+- Keep Preview 1 (`wasm32-wasip1`), Preview 2, and Preview 3 independently selectable and testable.
+- Prefer native support from each language toolchain. Where a toolchain lacks a target, document that limitation rather than claiming support based only on runtime compatibility or an adapter.
+- Pin WIT package versions, Component Model feature sets, SDK/toolchain versions, and Wasmtime versions in acceptance records.
+- Run independent conformance, security, and regression suites for each ABI generation, plus cross-generation coexistence tests.
+- Do not remove Preview 1 or Preview 2 merely because a newer preview is available; compatibility is an explicit product goal.
+- Use the official [WASI releases](https://wasi.dev/releases), [WASI roadmap](https://wasi.dev/roadmap), [Component Model specification repository](https://github.com/WebAssembly/component-model), and [adopted Component Model feature record](https://github.com/WebAssembly/WASI/blob/main/docs/ComponentModelFeatures.md) as versioned sources of truth.
 
 ### ⏳ 15 — Standard WebAssembly Shared Memory
 

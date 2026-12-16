@@ -28,9 +28,9 @@ NexusWasm is designed so that applications, game engines, plugin systems, server
 
 ## Project status
 
-Current milestone: **Phase 10 active — Standard C++ Guest Toolchain + WASI Frontends**. Phase 09 Debug Static and Debug Shared acceptance was confirmed by the maintainer. The Phase 10 package now includes host-controlled Output, Arguments, Environment, Clock, and Random services. Full Wasmtime and WASI SDK acceptance is pending.
+Current milestone: **Phase 10 active — Standard C++ Guest Toolchain + WASI Frontends**. Phase 09 Debug Static and Debug Shared acceptance was confirmed by the maintainer. The latest accepted main commit includes host-controlled Output, Arguments, Environment, Clock, and Random services, and the maintainer reports its 11-test Debug suite passes. This Phase 10 change set adds StandardInputService / `fd_read`; its Wasmtime 48 and WASI SDK 34 runtime acceptance is pending. Broader static/shared and cross-platform acceptance remains part of the phase gate.
 
-| Phase | Status | Area |
+| Phase / milestone | Status | Area |
 |---|---:|---|
 | 01 | ✅ | Development environment |
 | 02 | ✅ | Repository + CMake infrastructure |
@@ -46,6 +46,8 @@ Current milestone: **Phase 10 active — Standard C++ Guest Toolchain + WASI Fro
 | 12 | ⏳ | `NEXUS_WASM` inline WebAssembly |
 | 13 | ⏳ | Filesystem Service + VFS |
 | 14 | ⏳ | Network Service + Poll Service |
+| WASI 0.2 | ⏳ | Preview 2 Component Model frontend (cross-cutting compatibility milestone) |
+| WASI 0.3 | ⏳ | Preview 3 native async Component Model frontend (cross-cutting compatibility milestone) |
 | 15 | ⏳ | Standard WebAssembly Shared Memory |
 | 16 | ⏳ | Standard C++ Multithreading |
 | 17 | ⏳ | Command Transport + Execution Lanes |
@@ -309,7 +311,7 @@ Root authority is denied by default. Child policy intersects parent policy;
 the nearest provider override never grants permission. The service dispatcher
 reserves one call from every ancestor account before invoking a provider.
 Provider callbacks receive service-specific context and execute outside the
-registry lock. Phase 10 connects WASI Preview 1 output, arguments, environment, clocks, and random bytes to this foundation.
+registry lock. Phase 10 connects WASI Preview 1 standard input/output, arguments, environment, clocks, and random bytes to this foundation.
 
 Service pipeline (Phase 10 adds the first restricted guest ABI frontend;
 other guest frontends and service-specific resource models are later phases):
@@ -354,6 +356,7 @@ Policy       != Resource Usage
 Phase 10 built-in WASI services are registered explicitly by the host:
 
 ```text
+StandardInput
 Output
 Arguments
 Environment
@@ -383,9 +386,10 @@ See [docs/services-capabilities-providers.md](docs/services-capabilities-provide
 Phase 10 introduces `ExecutionDomain::RunWasiCommand()` for a standalone
 `wasm32-wasip1` command with exported `memory` and `_start`. The command runs
 in a fresh private Store, inherits the Program service scope and returns its
-exit status. Its Preview 1 frontend routes standard operations through five
+exit status. Its Preview 1 frontend routes standard operations through six
 separate semantic services:
 
+- `StandardInputService`: stdin (`fd_read`)
 - `OutputService`: stdout and stderr (`fd_write`)
 - `ArgumentsService`: command-line arguments
 - `EnvironmentService`: environment entries
@@ -394,9 +398,11 @@ separate semantic services:
 
 The host must explicitly register these services, install providers, and
 configure capabilities/policies. Registration does not grant authority and no
-ambient host resources are inherited. Filesystem, stdin, networking, polling,
-and threading remain outside Phase 10. Filesystem and Network are Phases 13
-and 14; shared-memory and threading work is planned in Phases 15–17.
+ambient host resources are inherited. Filesystem, networking, polling,
+process management, and threading remain outside Phase 10. Standard input is
+available only through an explicitly installed provider and granted capability.
+Filesystem and Network are Phases 13 and 14; shared-memory and threading work
+is planned in Phases 15–17.
 
 The optional WASI SDK 34 CMake test compiles an ordinary C++ guest. Set
 `NEXUSWASM_WASI_SDK_ROOT` to the installed SDK root to enable it. See
