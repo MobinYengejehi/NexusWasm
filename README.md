@@ -9,6 +9,7 @@ The goal is to provide a reusable runtime layer that combines:
 - Wasmtime-based WebAssembly execution
 - a structured Runtime / Realm / Program / ExecutionDomain model
 - module graphs and direct WebAssembly linking
+- multi-language modules within one Program and planned Cross-Program Interoperability
 - native Wasmtime asynchronous execution
 - standard C/C++ + WASI guest support
 - a strongly typed Service / Capability / Policy / Provider architecture
@@ -27,7 +28,7 @@ NexusWasm is designed so that applications, game engines, plugin systems, server
 
 ## Project status
 
-Current milestone: **Phase 09 active — Service / Capability / Provider Foundation**. Phase 08 build and all five tests were accepted by the maintainer. Phase 09 service-core validation has passed; full runtime integration and regression acceptance are pending.
+Current milestone: **Phase 10 active — Standard C++ Guest Toolchain + WASI Frontends**. Phase 09 Debug Static and Debug Shared acceptance was confirmed by the maintainer. The Phase 10 package now includes host-controlled Output, Arguments, Environment, Clock, and Random services. Full Wasmtime and WASI SDK acceptance is pending.
 
 | Phase | Status | Area |
 |---|---:|---|
@@ -39,29 +40,30 @@ Current milestone: **Phase 09 active — Service / Capability / Provider Foundat
 | 06 | ✅ | Module Linking & Module Graph |
 | 07 | ✅ | Wasmtime Native Async Execution |
 | 08 | ✅ | Memory Models & Standard Memory Linking |
-| 09 | 🚧 | Service / Capability / Provider Foundation |
-| 10 | ⏳ | Standard C++ Guest Toolchain + WASI Frontends |
-| 11 | ⏳ | `NEXUS_WASM` inline WebAssembly |
-| 12 | ⏳ | Filesystem Service + VFS |
-| 13 | ⏳ | Network Service + Poll Service |
-| 14 | ⏳ | Standard WebAssembly Shared Memory |
-| 15 | ⏳ | Standard C++ Multithreading |
-| 16 | ⏳ | Command Transport + Execution Lanes |
-| 17 | ⏳ | GPU Service |
-| 18 | ⏳ | Audio Service |
-| 19 | ⏳ | Input Service |
-| 20 | ⏳ | Resource Governance / Scheduler / Interruption |
-| 21 | ⏳ | Compilation Cache + Performance |
-| 22 | ⏳ | Custom Linear Memory Backend |
-| 23 | ⏳ | OS Shared Memory Mapping |
-| 24 | ⏳ | File-backed `mmap` |
-| 25 | ⏳ | Advanced Multi-Memory + Memory64 |
-| 26 | ⏳ | Cross-platform Hardening |
-| 27 | ⏳ | Security / Fuzzing / Stress |
-| 28 | ⏳ | API Stabilization + Packaging |
-| 29 | ⏳ | Documentation |
-| 30 | ⏳ | Examples / Tutorials |
-| 31 | ⏳ | Release Candidate |
+| 09 | ✅ | Service / Capability / Provider Foundation |
+| 10 | 🚧 | Standard C++ Guest Toolchain + WASI Frontends |
+| 11 | ⏳ | Cross-Program Interoperability |
+| 12 | ⏳ | `NEXUS_WASM` inline WebAssembly |
+| 13 | ⏳ | Filesystem Service + VFS |
+| 14 | ⏳ | Network Service + Poll Service |
+| 15 | ⏳ | Standard WebAssembly Shared Memory |
+| 16 | ⏳ | Standard C++ Multithreading |
+| 17 | ⏳ | Command Transport + Execution Lanes |
+| 18 | ⏳ | GPU Service |
+| 19 | ⏳ | Audio Service |
+| 20 | ⏳ | Input Service |
+| 21 | ⏳ | Resource Governance / Scheduler / Interruption |
+| 22 | ⏳ | Compilation Cache + Performance |
+| 23 | ⏳ | Custom Linear Memory Backend |
+| 24 | ⏳ | OS Shared Memory Mapping |
+| 25 | ⏳ | File-backed `mmap` |
+| 26 | ⏳ | Advanced Multi-Memory + Memory64 |
+| 27 | ⏳ | Cross-platform Hardening |
+| 28 | ⏳ | Security / Fuzzing / Stress |
+| 29 | ⏳ | API Stabilization + Packaging |
+| 30 | ⏳ | Documentation |
+| 31 | ⏳ | Examples / Tutorials |
+| 32 | ⏳ | Release Candidate |
 
 The roadmap is intentionally ambitious. A phase is considered complete only when its architecture, implementation, tests, ownership rules, error handling, and documentation are in a usable state.
 
@@ -210,9 +212,42 @@ app.wasm
 
 Direct WebAssembly linking is intended to remain a fast path inside a compatible ExecutionDomain / Store.
 
-Cross-Store calls are a different problem and will use Nexus-level dynamic references/dispatch rather than pretending a Wasmtime `Func` can cross Store boundaries.
+### Multi-language modules in one Program
 
-See [docs/module-linking.md](docs/module-linking.md).
+A WebAssembly module is a language-neutral binary interface. One Program's
+Module Graph can therefore contain modules produced by different toolchains:
+for example, a C++ module can import an exported function from a Rust module,
+and a C module can provide another dependency. They can be instantiated and
+linked directly when they belong to the same compatible ExecutionDomain / Store
+and their WebAssembly import/export types and ABI contracts match.
+
+The current direct-linking implementation supports function imports/exports
+and standard non-shared memory32 imports. Tables, globals, and tags are not yet
+supported by the current graph linker. Sharing a Store does not automatically
+share a linear Memory: memory sharing must be explicitly expressed through
+compatible imports/exports. If modules exchange pointers, they must agree on
+the exact memory, data layout, allocator/ownership rules, and calling ABI.
+Otherwise, use copied or explicitly serialized data. Language-native exceptions,
+allocator objects, and runtime-specific objects must not be assumed to cross a
+language boundary safely.
+
+The guest language is not the compatibility criterion; the generated Wasm
+imports, exports, feature set, WASI ABI (when used), and data contract are.
+For example, modules built by C++, Rust, and C can coexist without being
+rewritten in one language. The standalone Phase 10 `RunWasiCommand()` path
+currently creates a private command Store and is not automatically inserted
+into this ordinary Program Module Graph.
+
+### Cross-Program calls
+
+A different Program has a different Store. Direct Wasmtime function or memory
+linking across those Program boundaries is invalid. Phase 11 plans a separate
+Nexus-level Cross-Program dispatch mechanism, initially scoped to Programs in
+the same Realm, with typed/versioned contracts, explicit authority, bounded
+payload transfer, and lifecycle-aware sync/async calls.
+
+See [docs/module-linking.md](docs/module-linking.md) and
+[docs/cross-program-interoperability.md](docs/cross-program-interoperability.md).
 
 ---
 
@@ -274,10 +309,10 @@ Root authority is denied by default. Child policy intersects parent policy;
 the nearest provider override never grants permission. The service dispatcher
 reserves one call from every ancestor account before invoking a provider.
 Provider callbacks receive service-specific context and execute outside the
-registry lock. No WASI or guest import integration is implemented yet.
+registry lock. Phase 10 connects WASI Preview 1 output, arguments, environment, clocks, and random bytes to this foundation.
 
-Target pipeline (the host-only foundation is implemented; the guest ABI
-frontends and service-specific resource models are later phases):
+Service pipeline (Phase 10 adds the first restricted guest ABI frontend;
+other guest frontends and service-specific resource models are later phases):
 
 ```text
                      Guest
@@ -316,16 +351,22 @@ Frontend     != Service
 Policy       != Resource Usage
 ```
 
-Examples of future built-in services (not registered by Phase 09):
+Phase 10 built-in WASI services are registered explicitly by the host:
 
 ```text
 Output
+Arguments
+Environment
+Clock
+Random
+```
+
+Registration defines semantic contracts and the Preview 1 frontend; it does not install providers or grant capabilities. Future built-in services remain:
+
+```text
 Filesystem
 Network
 Poll
-Clock
-Random
-Environment
 GPU
 Audio
 Input
@@ -334,6 +375,33 @@ Input
 A host will also be able to define custom services without modifying NexusWasm core.
 
 See [docs/services-capabilities-providers.md](docs/services-capabilities-providers.md).
+
+---
+
+## Standard C++ guest and WASI Preview 1
+
+Phase 10 introduces `ExecutionDomain::RunWasiCommand()` for a standalone
+`wasm32-wasip1` command with exported `memory` and `_start`. The command runs
+in a fresh private Store, inherits the Program service scope and returns its
+exit status. Its Preview 1 frontend routes standard operations through five
+separate semantic services:
+
+- `OutputService`: stdout and stderr (`fd_write`)
+- `ArgumentsService`: command-line arguments
+- `EnvironmentService`: environment entries
+- `ClockService`: realtime and monotonic clock requests
+- `RandomService`: host-supplied random bytes
+
+The host must explicitly register these services, install providers, and
+configure capabilities/policies. Registration does not grant authority and no
+ambient host resources are inherited. Filesystem, stdin, networking, polling,
+and threading remain outside Phase 10. Filesystem and Network are Phases 13
+and 14; shared-memory and threading work is planned in Phases 15–17.
+
+The optional WASI SDK 34 CMake test compiles an ordinary C++ guest. Set
+`NEXUSWASM_WASI_SDK_ROOT` to the installed SDK root to enable it. See
+[docs/wasi-and-guest-toolchain.md](docs/wasi-and-guest-toolchain.md) for the
+increment plan, host API, supported import subset, and commands.
 
 ---
 
@@ -699,6 +767,7 @@ Implemented APIs should always be treated as authoritative according to the repo
 - [Architecture](docs/architecture.md)
 - [Runtime model](docs/runtime-model.md)
 - [Module linking](docs/module-linking.md)
+- [Cross-Program Interoperability](docs/cross-program-interoperability.md)
 - [Async execution](docs/async-execution.md)
 - [Services / Capabilities / Providers](docs/services-capabilities-providers.md)
 - [Memory](docs/memory.md)

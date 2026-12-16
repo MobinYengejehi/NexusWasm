@@ -29,6 +29,7 @@ A Program may own or reference:
 - service authority and service-scoped resource accounts (Phase 09)
 - main execution domain
 - worker execution domains
+- modules produced by different programming-language toolchains, provided their Wasm ABI and linking contracts are compatible
 
 ## ExecutionDomain
 
@@ -40,12 +41,39 @@ graph lookup returns handles to the same scope. The service registry does not
 own a Store or Wasmtime object. See [Services](services-capabilities-providers.md)
 for explicit host-handle lifetime and threading rules.
 
-Direct Wasmtime objects such as functions and instances cannot be assumed to be portable across Stores.
+Phase 10 adds a synchronous `RunWasiCommand()` operation to the MainDomain.
+It acquires the existing execution lease, creates a fresh private command
+Store and a child Instance service scope, runs `_start`, and destroys the
+command Store before returning. It does not publish an Instance into the
+ModuleGraph or share its memory with other modules. Program and ancestor
+service-account counters persist across runs.
 
-This matters for:
+Direct Wasmtime objects such as functions and instances cannot be assumed to be
+portable across Stores. These ownership constraints matter for direct module
+linking, threads, async Store rules, `NEXUS_WASM` function tables, and Store-local
+caches.
 
-- direct module linking
-- threads
-- async Store rules
-- `NEXUS_WASM` function tables
-- Store-local caches
+## Same-Program multi-language modules
+
+A Program's Module Graph can contain WebAssembly modules compiled from different
+source languages. Direct linking is possible when the modules are instantiated
+inside the same compatible ExecutionDomain / Store and their Wasm import/export
+signatures, memory contracts, target features, and ABI agree. The current graph
+linker supports functions and standard non-shared memory32 imports; tables,
+globals, and tags are not yet supported. A shared Store does not implicitly
+make every module share the same linear Memory.
+
+The Phase 10 standalone `RunWasiCommand()` path is intentionally different: it
+creates a private command Store and does not add that command instance to the
+Program Module Graph.
+
+## Cross-Program interoperability
+
+Separate Programs have separate Store ownership boundaries. Their Wasmtime
+functions and memories cannot be linked or passed directly between Stores.
+Phase 11 plans a Realm-scoped Nexus dispatcher for typed, versioned Program
+endpoints, with explicit caller/callee authority, bounded owned payloads,
+resource accounting, and lifecycle-aware synchronous/asynchronous calls.
+The initial scope is multiple Programs within one Realm; cross-Realm calls are
+not implicitly permitted. Direct shared-memory or zero-copy transport is a
+separate future optimization, not an assumption of this interface.

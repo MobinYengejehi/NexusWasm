@@ -60,6 +60,23 @@ handles may outlive their Wasmtime wrappers; live revocation, provider unload
 coordination and generation-checked guest handles are deferred. Do not retain
 or export these host handles as guest credentials.
 
+## Phase 10 WASI boundary
+
+The command Store has only explicitly registered Preview 1 imports. Every
+service dispatch uses the actual per-command Instance scope, not a
+guest-supplied identity. The frontend validates guest iovec tables, argument
+and environment pointer tables, string buffers, timestamps, random-byte
+ranges, and output count pointers before memory access or provider dispatch.
+String collections and individual transfers are bounded; output and random
+requests are capped at 1 MiB. Data is copied into owned host buffers, and no
+raw guest pointer reaches a provider. Host-side capability/policy and quota
+checks remain mandatory for Output, Arguments, Environment, Clock, and Random.
+No blanket WASI linker, implicit host environment, preopened directories,
+host stdin or network are exposed.
+The remaining CPU/memory/fuel limits and interruption mechanisms are future
+resource-governance work; the current runner is not a production sandbox for
+unbounded adversarial execution.
+
 ## Async lifetime safety
 
 Pending operations must not keep dangling references to frontend stack objects or destroyed Instances.

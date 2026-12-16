@@ -1,9 +1,10 @@
 # Services, Capabilities, Policies, Providers, and Frontends
 
-Phase 09 introduces the host-side service foundation. The independent service
-core is tested; full runtime integration and regression acceptance are pending.
-No concrete filesystem, network, GPU, WASI or guest ABI implementation is part
-of this phase.
+Phase 09 introduced the host-side service foundation. The maintainer accepted
+Debug Static and Debug Shared builds and all seven regression suites. Phase 10
+registers OutputService, ArgumentsService, EnvironmentService, ClockService,
+and RandomService for a restricted WASI Preview 1 frontend. Filesystem,
+network, polling, GPU, audio, and input services remain deferred.
 
 ## Service
 
@@ -79,7 +80,7 @@ silently converted.
 ```text
 Host ABI adapter A, version 1 ─┐
 Host ABI adapter B, version 7 ─┼→ semantic service, contract version 3
-Future guest ABI adapter     ─┘
+Guest ABI adapter            ─┘
 ```
 
 `DefineTypedProvider<Contract>()` and `DispatchTyped<Contract>()` provide
@@ -104,11 +105,14 @@ The reference Echo service and two independent host adapters live in
 decodes the response afterward. Codec errors are returned as `Result` errors;
 host-side encoder/response-decoder exceptions remain host exceptions. The
 provider-side decoder, provider and response encoder run inside the dispatch
-exception boundary. Real WASI/guest frontends are Phase 10 and later.
+exception boundary. Phase 10 uses the registered WASI Preview 1 frontend for
+OutputService, ArgumentsService, EnvironmentService, ClockService, and
+RandomService. Each frontend operation dispatches under its own semantic
+service identity, so host grants and quotas can differ by capability.
 
 ## RequestContext and ResourceAccount
 
-The host-only dispatch pipeline is:
+The service dispatch pipeline (after trusted frontend decoding) is:
 
 ```text
 Validate registered ServiceId, contract version, FrontendId, operation
@@ -235,10 +239,11 @@ unknown service/frontend, incompatible contract version, invalid operation or
 payload, capability denial, policy denial, quota exhaustion, absent provider,
 provider failure and configuration conflict. Existing error enumerator values
 remain unchanged. Diagnostics identify the denied service and scope where
-applicable; future guest frontends must translate/sanitize host diagnostics.
+applicable; the WASI frontend translates errors into WASI errno values.
 
-No changes to Wasmtime's native continuation ABI, guest import registration,
-WASI, execution-lane scheduling, or Phase 08 memory linking are required.
-Phase 10 may build real standard guest ABI adapters on this host foundation;
-service-specific validation, provider cancellation, live resource accounting,
-revocation and cross-process ABI stability are deliberately deferred.
+Phase 10 adds the first guest ABI adapter without changing Wasmtime's native
+continuation ABI or Phase 08 memory linking. The five Preview 1 service
+contracts and their host configuration are documented in
+[WASI and guest toolchain](wasi-and-guest-toolchain.md). Provider cancellation,
+live resource accounting, revocation and cross-process ABI stability remain
+deferred.

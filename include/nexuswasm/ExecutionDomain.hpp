@@ -3,6 +3,7 @@
 #ifndef NEXUSWASM_EXECUTION_DOMAIN_HEADER
 #define NEXUSWASM_EXECUTION_DOMAIN_HEADER
 
+#include <cstdint>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -39,6 +40,10 @@ namespace nexus
 
         [[nodiscard]]
         Result<Instance> Instantiate(const Module& module);
+
+        // Run a Preview 1 command in a fresh, isolated Store.
+        [[nodiscard]]
+        Result<std::uint32_t> RunWasiCommand(const Module& module);
 
         [[nodiscard]]
         Result<AsyncInstantiation> InstantiateAsync(const Module& module);

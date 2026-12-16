@@ -433,3 +433,145 @@ nexuswasm_enable_warnings(nexuswasm_service_integration_tests)
 
 add_test(NAME nexuswasm.service_integration COMMAND nexuswasm_service_integration_tests)
 set_tests_properties(nexuswasm.service_integration PROPERTIES TIMEOUT 30)
+
+# ------------------------------------------------------------
+# WASI Preview 1 tests
+# ------------------------------------------------------------
+
+add_executable(
+    nexuswasm_wasi_memory_tests
+
+    WasiMemoryTests.cpp
+)
+
+target_include_directories(nexuswasm_wasi_memory_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(nexuswasm_wasi_memory_tests PRIVATE NexusWasm::NexusWasm)
+target_compile_features(nexuswasm_wasi_memory_tests PRIVATE cxx_std_17)
+
+set_target_properties(
+    nexuswasm_wasi_memory_tests
+
+    PROPERTIES
+
+    CXX_EXTENSIONS OFF
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+
+nexuswasm_enable_warnings(nexuswasm_wasi_memory_tests)
+add_test(NAME nexuswasm.wasi_memory COMMAND nexuswasm_wasi_memory_tests)
+
+add_executable(
+    nexuswasm_wasi_services_tests
+
+    WasiServicesTests.cpp
+)
+
+target_link_libraries(nexuswasm_wasi_services_tests PRIVATE NexusWasm::NexusWasm)
+target_compile_features(nexuswasm_wasi_services_tests PRIVATE cxx_std_17)
+set_target_properties(
+    nexuswasm_wasi_services_tests
+    PROPERTIES
+    CXX_EXTENSIONS OFF
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+nexuswasm_enable_warnings(nexuswasm_wasi_services_tests)
+add_test(NAME nexuswasm.wasi_services COMMAND nexuswasm_wasi_services_tests)
+set_tests_properties(nexuswasm.wasi_services PROPERTIES TIMEOUT 30)
+
+add_executable(
+    nexuswasm_wasi_tests
+
+    WasiTests.cpp
+    TestWat.cpp
+)
+
+target_compile_definitions(
+    nexuswasm_wasi_tests
+
+    PRIVATE
+
+    NEXUSWASM_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/wasi"
+)
+
+target_link_libraries(
+    nexuswasm_wasi_tests
+
+    PRIVATE
+
+    NexusWasm::NexusWasm
+    NexusWasm::Wasmtime
+)
+
+target_compile_features(nexuswasm_wasi_tests PRIVATE cxx_std_17)
+
+set_target_properties(
+    nexuswasm_wasi_tests
+
+    PROPERTIES
+
+    CXX_EXTENSIONS OFF
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+
+nexuswasm_enable_warnings(nexuswasm_wasi_tests)
+add_test(NAME nexuswasm.wasi COMMAND nexuswasm_wasi_tests)
+set_tests_properties(nexuswasm.wasi PROPERTIES TIMEOUT 30)
+
+# ------------------------------------------------------------
+# Standard C++ guest built with WASI SDK 34 (opt-in dependency)
+# ------------------------------------------------------------
+
+set(NEXUSWASM_WASI_SDK_ROOT "$ENV{WASI_SDK_PATH}" CACHE PATH "Path to WASI SDK 34")
+
+if(NEXUSWASM_WASI_SDK_ROOT)
+
+    find_program(
+        NEXUSWASM_WASI_CLANGXX
+        NAMES clang++ clang++.exe
+        PATHS "${NEXUSWASM_WASI_SDK_ROOT}/bin"
+        NO_DEFAULT_PATH
+        NO_CACHE
+        REQUIRED
+    )
+
+    set(_wasi_sysroot "${NEXUSWASM_WASI_SDK_ROOT}/share/wasi-sysroot")
+    if(NOT IS_DIRECTORY "${_wasi_sysroot}")
+        message(FATAL_ERROR "WASI SDK sysroot not found: ${_wasi_sysroot}")
+    endif()
+
+    set(_guest_source "${PROJECT_SOURCE_DIR}/examples/wasi/guest/hello.cpp")
+    set(_guest_binary "${CMAKE_CURRENT_BINARY_DIR}/wasi/hello.wasm")
+
+    add_custom_command(
+        OUTPUT "${_guest_binary}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/wasi"
+        COMMAND "${NEXUSWASM_WASI_CLANGXX}"
+            --target=wasm32-wasip1
+            "--sysroot=${_wasi_sysroot}"
+            -std=c++17
+            -O2
+            -fwasm-exceptions
+            -mllvm
+            -wasm-use-legacy-eh=false
+            -Wl,--export-memory
+            "${_guest_source}"
+            -lunwind
+            -o "${_guest_binary}"
+        DEPENDS "${_guest_source}"
+        VERBATIM
+    )
+
+    add_custom_target(nexuswasm_wasi_guest DEPENDS "${_guest_binary}")
+    add_dependencies(nexuswasm_wasi_tests nexuswasm_wasi_guest)
+
+    add_test(NAME nexuswasm.wasi_cpp COMMAND nexuswasm_wasi_tests "${_guest_binary}")
+    set_tests_properties(nexuswasm.wasi_cpp PROPERTIES TIMEOUT 30)
+
+    message(STATUS "NexusWasm WASI C++ guest test enabled: ${NEXUSWASM_WASI_SDK_ROOT}")
+
+else()
+
+    message(STATUS "NexusWasm WASI C++ guest test disabled (set NEXUSWASM_WASI_SDK_ROOT to WASI SDK 34 for Phase 10 acceptance)")
+
+endif()
+
