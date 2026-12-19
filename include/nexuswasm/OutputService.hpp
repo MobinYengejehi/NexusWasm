@@ -43,6 +43,12 @@ namespace nexus
         );
 
         [[nodiscard]]
+        static Result<ProviderInstallStatus> DefineDefaultProvider(
+            const ServiceScope& scope,
+            OutputProvider      provider
+        );
+
+        [[nodiscard]]
         static Result<void> Write(
             const ServiceScope& scope,
             const FrontendId&   frontend,

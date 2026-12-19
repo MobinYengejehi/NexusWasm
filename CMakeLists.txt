@@ -96,6 +96,7 @@ add_library(
     src/service/ServiceAccess.cpp
     src/service/OutputService.cpp
     src/service/WasiServices.cpp
+    src/service/DefaultProviders.cpp
 
     src/wasi/WasiCommand.cpp
 
@@ -203,6 +204,7 @@ target_sources(
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Service.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/OutputService.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/WasiServices.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/DefaultProviders.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/AsyncCall.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/AsyncInstantiation.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/AsyncHostFunction.hpp"

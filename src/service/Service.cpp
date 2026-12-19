@@ -39,6 +39,12 @@ namespace nexus::detail
         std::uint64_t usedCalls = 0;
     };
 
+    struct ScopedResourceState final
+    {
+        std::optional<std::uint64_t> limit;
+        std::uint64_t                usedUnits = 0;
+    };
+
     struct ServiceScopeState final
     {
         std::shared_ptr<ServiceRegistryState> registry;
@@ -46,7 +52,8 @@ namespace nexus::detail
 
         ServiceScopeId identity;
 
-        std::unordered_map<std::string, ScopedServiceState> services;
+        std::unordered_map<std::string, ScopedServiceState>  services;
+        std::unordered_map<std::string, ScopedResourceState> resources;
 
         ServiceScopeState(
             std::shared_ptr<ServiceRegistryState> registryState,
@@ -57,6 +64,51 @@ namespace nexus::detail
             parent{ std::move(parentState) },
             identity{ scopeId }
         {}
+    };
+
+    struct ResourceReservationState final
+    {
+        std::shared_ptr<ServiceRegistryState>           registry;
+        std::vector<std::shared_ptr<ServiceScopeState>> accounts;
+
+        std::string   resource;
+        std::uint64_t units = 0;
+        bool          armed = false;
+
+        ~ResourceReservationState() noexcept
+        {
+            if (!armed || !registry || units == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                const std::lock_guard<std::mutex> lock{ registry->mutex };
+
+                for (const auto& account : accounts)
+                {
+                    const auto entry = account->resources.find(resource);
+                    if (entry != account->resources.end())
+                    {
+                        if (entry->second.usedUnits >= units)
+                        {
+                            entry->second.usedUnits -= units;
+                        }
+                        else
+                        {
+                            // Preserve the invariant rather than underflow if
+                            // internal state is ever corrupted.
+                            entry->second.usedUnits = 0;
+                        }
+                    }
+                }
+            }
+            catch (...)
+            {
+                // Destructors and explicit Reset() must never throw.
+            }
+        }
     };
 
     namespace
@@ -277,6 +329,7 @@ namespace nexus::detail
 
                 effective.maxRequestBytes = (std::min)(effective.maxRequestBytes, authority.policy.maxRequestBytes);
                 effective.maxCalls = (std::min)(effective.maxCalls, authority.policy.maxCalls);
+                effective.maxResponseBytes = (std::min)(effective.maxResponseBytes, authority.policy.maxResponseBytes);
             }
 
             // Check every account before changing any of them.
@@ -608,6 +661,221 @@ namespace nexus
         return {};
     }
 
+    Result<ProviderInstallStatus> ServiceScope::DefineDefaultProvider(
+        const ServiceId&    service,
+        const std::uint32_t contractVersion,
+        ServiceProvider     provider
+    ) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        if (m_pState->identity.kind != ServiceScopeKind::Runtime || m_pState->parent != nullptr)
+        {
+            return Error{
+                ErrorCode::ServiceConfigurationConflict,
+                "Default providers can only be installed at the Runtime scope."
+            };
+        }
+
+        if (!provider)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Default service provider cannot be empty."
+            };
+        }
+
+        auto ownedProvider = std::make_shared<const ServiceProvider>(std::move(provider));
+
+        const std::lock_guard<std::mutex> lock{ m_pState->registry->mutex };
+
+        const auto registration = m_pState->registry->services.find(service.Name());
+        if (registration == m_pState->registry->services.end())
+        {
+            return detail::UnknownService(service);
+        }
+
+        if (registration->second.definition.contractVersion != contractVersion)
+        {
+            return Error{
+                ErrorCode::ServiceContractMismatch,
+                "Default provider contract version does not match registered service '" + service.Name() + "'."
+            };
+        }
+
+        auto& entry = m_pState->services.try_emplace(service.Name()).first->second;
+        if (entry.provider)
+        {
+            return ProviderInstallStatus::PreservedExisting;
+        }
+
+        entry.provider = std::move(ownedProvider);
+
+        return ProviderInstallStatus::Installed;
+    }
+
+    Result<void> ServiceScope::SetResourceLimit(const ResourceId& resource, const std::uint64_t maxUnits) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        if (!detail::ValidName(resource.Name()))
+        {
+            return Error{
+                ErrorCode::InvalidResourceRequest,
+                "Resource identity must be a valid 1-128 character ASCII name."
+            };
+        }
+
+        const std::lock_guard<std::mutex> lock{ m_pState->registry->mutex };
+
+        auto& entry = m_pState->resources.try_emplace(resource.Name()).first->second;
+        if (entry.limit)
+        {
+            return Error{
+                ErrorCode::ResourceLimitConfigurationConflict,
+                "A resource limit is already configured for '" + resource.Name() + "' in this scope."
+            };
+        }
+
+        if (entry.usedUnits > maxUnits)
+        {
+            return Error{
+                ErrorCode::ResourceLimitExceeded,
+                "The configured resource limit is below the resource units already in use."
+            };
+        }
+
+        entry.limit = maxUnits;
+
+        return {};
+    }
+
+    Result<ResourceReservation> ServiceScope::ReserveResource(
+        const ResourceId&   resource,
+        const std::uint64_t units
+    ) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        if (!detail::ValidName(resource.Name()) || units == 0)
+        {
+            return Error{
+                ErrorCode::InvalidResourceRequest,
+                "Resource identity must be valid and reservation units must be nonzero."
+            };
+        }
+
+        std::vector<std::shared_ptr<detail::ServiceScopeState>> chain;
+        for (auto current = m_pState; current != nullptr; current = current->parent)
+        {
+            chain.push_back(current);
+        }
+
+        std::reverse(chain.begin(), chain.end());
+
+        const std::lock_guard<std::mutex> lock{ m_pState->registry->mutex };
+
+        std::vector<detail::ScopedResourceState*> accounts;
+        accounts.reserve(chain.size());
+
+        const auto unlimited = (std::numeric_limits<std::uint64_t>::max)();
+
+        for (const auto& current : chain)
+        {
+            auto&      account = current->resources.try_emplace(resource.Name()).first->second;
+            const auto limit = account.limit.value_or(unlimited);
+
+            if (account.usedUnits > limit || units > limit - account.usedUnits)
+            {
+                return Error{
+                    ErrorCode::ResourceLimitExceeded,
+                    "Resource '" + resource.Name() + "' limit exceeded at scope " +
+                    std::to_string(current->identity.value) + "."
+                };
+            }
+
+            accounts.push_back(&account);
+        }
+
+        // Allocate the lease before changing any counters. If allocation fails,
+        // no resource usage has been reserved.
+        auto lease = std::make_shared<detail::ResourceReservationState>();
+        lease->registry = m_pState->registry;
+        lease->accounts = chain;
+        lease->resource = resource.Name();
+        lease->units = units;
+
+        for (auto* account : accounts)
+        {
+            account->usedUnits += units;
+        }
+
+        lease->armed = true;
+
+        return ResourceReservation{ std::move(lease) };
+    }
+
+    Result<ResourceUsage> ServiceScope::GetResourceUsage(const ResourceId& resource) const
+    {
+        if (!m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        if (!detail::ValidName(resource.Name()))
+        {
+            return Error{
+                ErrorCode::InvalidResourceRequest,
+                "Resource identity must be a valid 1-128 character ASCII name."
+            };
+        }
+
+        std::vector<std::shared_ptr<detail::ServiceScopeState>> chain;
+        for (auto current = m_pState; current != nullptr; current = current->parent)
+        {
+            chain.push_back(current);
+        }
+
+        std::reverse(chain.begin(), chain.end());
+
+        const std::lock_guard<std::mutex> lock{ m_pState->registry->mutex };
+
+        const auto unlimited = (std::numeric_limits<std::uint64_t>::max)();
+
+        ResourceUsage usage{ resource, {}, unlimited, unlimited };
+        usage.accounts.reserve(chain.size());
+
+        for (const auto& current : chain)
+        {
+            const auto entry = current->resources.find(resource.Name());
+            const bool hasLimit = entry != current->resources.end() && entry->second.limit.has_value();
+            const auto used = entry == current->resources.end() ? 0 : entry->second.usedUnits;
+            const auto limit = hasLimit ? *entry->second.limit : unlimited;
+
+            usage.accounts.push_back(ResourceUsageAccount{
+                current->identity,
+                used,
+                limit,
+                hasLimit
+            });
+            usage.effectiveLimit = (std::min)(usage.effectiveLimit, limit);
+
+            const auto available = used >= limit ? 0 : limit - used;
+            usage.availableUnits = (std::min)(usage.availableUnits, available);
+        }
+
+        return usage;
+    }
+
     Result<ResourceAccount> ServiceScope::GetResourceAccount(const ServiceId& service) const
     {
         if (!m_pState)
@@ -655,7 +923,22 @@ namespace nexus
         try
         {
             const auto& current = prepared.Value();
-            return (*current.provider)(current.context, request.payload);
+            auto        response = (*current.provider)(current.context, request.payload);
+
+            if (!response)
+            {
+                return response.GetError();
+            }
+
+            if (response.Value().size() > current.context.effectivePolicy.maxResponseBytes)
+            {
+                return Error{
+                    ErrorCode::ServicePolicyDenied,
+                    "Service provider response byte limit exceeded for '" + request.service.Name() + "'."
+                };
+            }
+
+            return std::move(response).Value();
         }
         catch (const std::exception& exception)
         {

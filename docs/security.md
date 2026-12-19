@@ -90,3 +90,23 @@ Inline Wasm remains sandboxed WebAssembly and may access only explicitly supplie
 ## Release hardening
 
 Before release, the project roadmap includes fuzzing, sanitizers, stress testing, lifecycle testing, cache-collision testing, malformed-command testing, and quota-bypass testing.
+
+## Built-in provider defaults
+
+Phase 10.5's `DefineDefaultProviders()` is opt-in and Runtime-scope only. It
+installs provider mechanisms but never grants Capability. Existing Runtime
+providers are preserved, and child scopes can still install narrower overrides.
+Default arguments and environment values are empty unless the Host supplies
+snapshots; the process command line and environment are not inherited
+implicitly. Hosts requiring a cryptographically guaranteed entropy source must
+install a platform CSPRNG-backed RandomService provider.
+
+## Resource reservations
+
+Generic resource quotas are hierarchical and enforced by atomic RAII
+reservations. A service must acquire and retain a reservation before it creates
+a governed resource; a configured limit alone does not discover or intercept
+native allocations. Service-specific policy (for example Network destination
+and port restrictions, Audio capture permissions, or Thread stack limits) must
+be enforced by the corresponding service backend in addition to generic
+Capability checks and resource accounting.

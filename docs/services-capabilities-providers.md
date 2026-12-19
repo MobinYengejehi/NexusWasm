@@ -47,11 +47,17 @@ narrows authorized operations and limits. Both are separate from the provider.
 - The Runtime is default-denied; it must explicitly grant each service.
 - An unspecified child entry inherits all restrictions of its ancestors.
 - An explicit denial on any ancestor denies the request.
-- Explicit child grants intersect all parent operation allowlists and byte/call
-  limits. They never widen effective authority, even when configured with a
-  broader local allowlist or a larger local limit.
+- Explicit child grants intersect all parent operation allowlists, request /
+  response byte limits, and call limits. They never widen effective authority,
+  even when configured with a broader local allowlist or a larger local limit.
 - An empty allowed-operation list permits no operations. Request byte limits
   apply to the encoded semantic payload (not raw guest memory).
+
+`ServicePolicy::maxCalls` is a cumulative dispatched-attempt budget. It is not a
+concurrent-resource limit and is not refunded after a call completes.
+`ServicePolicy::maxResponseBytes` bounds the owned payload returned by the
+provider. An oversized response is rejected as `ServicePolicyDenied`; the
+already-dispatched attempt remains charged.
 
 A capability/policy entry is configured once per service per scope. The host
 may add a previously absent restriction to a child; this affects future
@@ -78,11 +84,23 @@ Program override
 Instance override
 ```
 
-No provider is registered by the library automatically in this phase. A host
-registers its own default/override providers. If none exists after successful
-authorization and quota checking, dispatch returns `ServiceProviderNotFound`
-without charging any call. No implicit fallbacks occur after a selected
-provider returns an error.
+Phase 10.5 adds opt-in built-in defaults through
+`DefineDefaultProviders(runtime, options)`. It installs standard-library-backed
+providers only at the Runtime scope, preserves a Runtime provider that was
+already defined, and returns a report with `Installed` / `PreservedExisting`
+status for each requested service. It is idempotent and never grants
+Capability. `RegisterWasiServices()` must still be called first. Hosts may
+selectively disable defaults and may inject stream, argument, and environment
+values. Ambient host arguments and environment variables are never inherited
+implicitly. See [Default Providers](default-providers.md).
+
+A custom provider defined before the helper at Runtime scope is preserved. If
+the helper runs first, the ordinary single-assignment `DefineProvider()` at
+that same scope returns a configuration conflict; a Realm / Program / Instance
+provider can still override the Runtime default through nearest-provider
+precedence. If no provider exists after successful authorization and quota
+checking, dispatch returns `ServiceProviderNotFound` without charging any call.
+No implicit fallbacks occur after a selected provider returns an error.
 
 ## Frontend and typed contracts
 
@@ -168,6 +186,26 @@ This phase counts calls, not elapsed time, memory, sockets, GPU resources or
 refundable reservations. Those service-specific accounts and resource
 governance arrive in later phases. General payload admission, output limits,
 rate limits and revocation also remain future work.
+
+## Hierarchical resource reservations
+
+Phase 10.5 adds generic live-resource accounting independently from
+`ServicePolicy::maxCalls`. A host configures a `ResourceId` limit at any scope
+with `SetResourceLimit()` and a service reserves units through
+`ReserveResource()`. The returned move-only `ResourceReservation` releases the
+units at every ancestor when reset or destroyed. All ancestor checks and
+updates are atomic under the Runtime registry lock; the effective limit is the
+minimum configured ancestor limit. `GetResourceUsage()` reports the
+root-to-origin account snapshots and remaining capacity.
+
+This is an accounting primitive, not automatic native-resource discovery.
+Future Thread / Network / Audio / Filesystem / GPU services must acquire a
+reservation before allocation and keep it alive until the resource is actually
+released. Service-specific permissions remain separate: for example, a future
+NetworkService can deny UDP by omitting UDP operations from its allowlist, but
+port, destination, DNS, and private-address rules require a typed
+NetworkPolicy enforced by that service. See
+[Resource Governance](resource-governance.md).
 
 ## Ownership and threading
 

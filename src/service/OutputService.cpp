@@ -74,6 +74,55 @@ namespace nexus
         );
     }
 
+    Result<ProviderInstallStatus> OutputService::DefineDefaultProvider(
+        const ServiceScope& scope,
+        OutputProvider      provider
+    )
+    {
+        if (!provider)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Output provider cannot be empty."
+            };
+        }
+
+        return scope.DefineDefaultProvider(
+            Id(),
+            Version(),
+            [provider = std::move(provider)](
+                const RequestContext& context,
+                const ServicePayload& bytes
+            ) -> Result<ServicePayload>
+            {
+                OutputStream stream;
+                if (context.operation == "stdout")
+                {
+                    stream = OutputStream::Stdout;
+                }
+                else if (context.operation == "stderr")
+                {
+                    stream = OutputStream::Stderr;
+                }
+                else
+                {
+                    return Error{
+                        ErrorCode::InvalidServiceRequest,
+                        "Unknown output stream."
+                    };
+                }
+
+                auto result = provider(context, stream, bytes);
+                if (!result)
+                {
+                    return result.GetError();
+                }
+
+                return ServicePayload{};
+            }
+        );
+    }
+
     Result<void> OutputService::Write(
         const ServiceScope& scope,
         const FrontendId&   frontend,

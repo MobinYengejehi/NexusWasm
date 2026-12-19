@@ -414,6 +414,50 @@ namespace nexus
         );
     }
 
+    Result<ProviderInstallStatus> StandardInputService::DefineDefaultProvider(const ServiceScope& scope, StandardInputProvider provider)
+    {
+        if (!provider)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Standard input provider cannot be empty."
+            };
+        }
+
+        return scope.DefineDefaultProvider(
+            Id(),
+            Version(),
+            [provider = std::move(provider)](const RequestContext& context, const ServicePayload& payload) -> Result<ServicePayload>
+            {
+                std::size_t   offset = 0;
+                std::uint32_t maxByteCount = 0;
+                if (!ReadU32(payload, offset, maxByteCount) || offset != payload.size() || maxByteCount > MaxCollectionBytes)
+                {
+                    return Error{
+                        ErrorCode::InvalidServiceRequest,
+                        "Malformed standard input request."
+                    };
+                }
+
+                auto bytes = provider(context, maxByteCount);
+                if (!bytes)
+                {
+                    return bytes.GetError();
+                }
+
+                if (bytes.Value().size() > maxByteCount)
+                {
+                    return Error{
+                        ErrorCode::ServiceProviderFailed,
+                        "Standard input provider returned more bytes than requested."
+                    };
+                }
+
+                return std::move(bytes).Value();
+            }
+        );
+    }
+
     Result<ServicePayload> StandardInputService::Read(
         const ServiceScope& scope,
         const FrontendId&   frontend,
@@ -511,6 +555,55 @@ namespace nexus
 
                 ServicePayload response;
                 AppendU64(response, value.Value());
+                return response;
+            }
+        );
+    }
+
+    Result<ProviderInstallStatus> ClockService::DefineDefaultProvider(const ServiceScope& scope, WasiClockProvider provider)
+    {
+        if (!provider)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Clock provider cannot be empty."
+            };
+        }
+
+        return scope.DefineDefaultProvider(
+            Id(),
+            Version(),
+            [provider = std::move(provider)](const RequestContext& context, const ServicePayload& payload) -> Result<ServicePayload>
+            {
+                std::size_t   offset = 0;
+                std::uint32_t clock = 0;
+                std::uint64_t precision = 0;
+                if (!ReadU32(payload, offset, clock) || !ReadU64(payload, offset, precision) || offset >= payload.size() || payload.size() != offset + 1)
+                {
+                    return Error{
+                        ErrorCode::InvalidServiceRequest,
+                        "Malformed clock request."
+                    };
+                }
+
+                WasiClockRequest request{ static_cast<WasiClockId>(clock), precision, payload[offset] != 0 };
+                if (payload[offset] > 1 || request.resolution != (context.operation == "clock_res_get"))
+                {
+                    return Error{
+                        ErrorCode::InvalidServiceRequest,
+                        "Clock request does not match its service operation."
+                    };
+                }
+
+                auto value = provider(context, request);
+                if (!value)
+                {
+                    return value.GetError();
+                }
+
+                ServicePayload response;
+                AppendU64(response, value.Value());
+
                 return response;
             }
         );
@@ -622,6 +715,36 @@ namespace nexus
         );
     }
 
+    Result<ProviderInstallStatus> RandomService::DefineDefaultProvider(const ServiceScope& scope, WasiRandomProvider provider)
+    {
+        if (!provider)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Random provider cannot be empty."
+            };
+        }
+
+        return scope.DefineDefaultProvider(
+            Id(),
+            Version(),
+            [provider = std::move(provider)](const RequestContext& context, const ServicePayload& payload) -> Result<ServicePayload>
+            {
+                std::size_t   offset = 0;
+                std::uint32_t count = 0;
+                if (!ReadU32(payload, offset, count) || offset != payload.size() || count > MaxCollectionBytes)
+                {
+                    return Error{
+                        ErrorCode::InvalidServiceRequest,
+                        "Malformed random request."
+                    };
+                }
+
+                return provider(context, count);
+            }
+        );
+    }
+
     Result<ServicePayload> RandomService::GetBytes(
         const ServiceScope& scope,
         const FrontendId&   frontend,
@@ -705,6 +828,40 @@ namespace nexus
         );
     }
 
+    Result<ProviderInstallStatus> ArgumentsService::DefineDefaultProvider(const ServiceScope& scope, WasiArgumentsProvider provider)
+    {
+        if (!provider)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Arguments provider cannot be empty."
+            };
+        }
+
+        return scope.DefineDefaultProvider(
+            Id(),
+            Version(),
+            [provider = std::move(provider)](const RequestContext& context, const ServicePayload& payload) -> Result<ServicePayload>
+            {
+                if (!payload.empty())
+                {
+                    return Error{
+                        ErrorCode::InvalidServiceRequest,
+                        "Arguments request must be empty."
+                    };
+                }
+
+                auto values = provider(context);
+                if (!values)
+                {
+                    return values.GetError();
+                }
+
+                return EncodeStrings(values.Value());
+            }
+        );
+    }
+
     Result<std::vector<std::string>> ArgumentsService::Get(
         const ServiceScope&    scope,
         const FrontendId&      frontend,
@@ -754,6 +911,40 @@ namespace nexus
         }
 
         return scope.DefineProvider(
+            Id(),
+            Version(),
+            [provider = std::move(provider)](const RequestContext& context, const ServicePayload& payload) -> Result<ServicePayload>
+            {
+                if (!payload.empty())
+                {
+                    return Error{
+                        ErrorCode::InvalidServiceRequest,
+                        "Environment request must be empty."
+                    };
+                }
+
+                auto values = provider(context);
+                if (!values)
+                {
+                    return values.GetError();
+                }
+
+                return EncodeEnvironment(values.Value());
+            }
+        );
+    }
+
+    Result<ProviderInstallStatus> EnvironmentService::DefineDefaultProvider(const ServiceScope& scope, WasiEnvironmentProvider provider)
+    {
+        if (!provider)
+        {
+            return Error{
+                ErrorCode::InvalidServiceDefinition,
+                "Environment provider cannot be empty."
+            };
+        }
+
+        return scope.DefineDefaultProvider(
             Id(),
             Version(),
             [provider = std::move(provider)](const RequestContext& context, const ServicePayload& payload) -> Result<ServicePayload>

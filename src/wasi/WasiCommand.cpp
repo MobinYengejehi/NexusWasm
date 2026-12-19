@@ -90,10 +90,12 @@ namespace nexus::detail
             case ErrorCode::ServiceNotFound:
             case ErrorCode::ServiceFrontendNotFound:
             case ErrorCode::ServiceQuotaExceeded:
+            case ErrorCode::ResourceLimitExceeded:
             case ErrorCode::ServiceProviderNotFound:
             case ErrorCode::ServiceContractMismatch:
                 return WasiErrno::NotCapable;
             case ErrorCode::InvalidServiceRequest:
+            case ErrorCode::InvalidResourceRequest:
                 return WasiErrno::Invalid;
             default:
                 return WasiErrno::Io;

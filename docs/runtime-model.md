@@ -8,7 +8,8 @@ Implemented and planned responsibilities include:
 
 - Wasmtime Engine/configuration
 - global compiled-module caches
-- Phase 09 service registry, root policy and default providers
+- Phase 09 service registry and root policy
+- Phase 10.5 opt-in Runtime default providers and hierarchical resource reservations
 - diagnostics
 - platform services
 
@@ -26,7 +27,8 @@ A Program may own or reference:
 
 - module graph
 - memory model
-- service authority and service-scoped resource accounts (Phase 09)
+- service authority and cumulative call accounts (Phase 09)
+- hierarchical live-resource accounts and RAII reservations (Phase 10.5)
 - main execution domain
 - worker execution domains
 - modules produced by different programming-language toolchains, provided their Wasm ABI and linking contracts are compatible

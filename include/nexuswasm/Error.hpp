@@ -74,7 +74,11 @@ namespace nexus
         ServiceQuotaExceeded,
         ServiceProviderNotFound,
         ServiceProviderFailed,
-        ServiceConfigurationConflict
+        ServiceConfigurationConflict,
+
+        ResourceLimitExceeded,
+        ResourceLimitConfigurationConflict,
+        InvalidResourceRequest
     };
 
     class Error final

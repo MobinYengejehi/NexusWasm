@@ -78,6 +78,40 @@ namespace nexus
 
         std::size_t   maxRequestBytes = (std::numeric_limits<std::size_t>::max)();
         std::uint64_t maxCalls = (std::numeric_limits<std::uint64_t>::max)();
+        std::size_t   maxResponseBytes = (std::numeric_limits<std::size_t>::max)();
+    };
+
+    // Result of attempting to install a Runtime default provider. Existing
+    // providers are intentionally preserved and reported, not overwritten.
+    enum class ProviderInstallStatus : std::uint8_t
+    {
+        Installed,
+        PreservedExisting
+    };
+
+    // Namespaced resource identity. One ResourceId must use one consistent
+    // unit across every scope and service that reserves it.
+    class ResourceId final
+    {
+    public:
+        explicit ResourceId(std::string name):
+            m_sName{ std::move(name) }
+        {}
+
+        [[nodiscard]]
+        const std::string& Name() const noexcept
+        {
+            return m_sName;
+        }
+
+        [[nodiscard]]
+        bool operator==(const ResourceId& other) const noexcept
+        {
+            return m_sName == other.m_sName;
+        }
+
+    private:
+        std::string m_sName;
     };
 
     enum class ServiceScopeKind: std::uint8_t
@@ -105,6 +139,22 @@ namespace nexus
         ServiceScopeId scope;
         std::uint64_t  usedCalls;
         std::uint64_t  maxCalls;
+    };
+
+    struct ResourceUsageAccount final
+    {
+        ServiceScopeId scope;
+        std::uint64_t  usedUnits;
+        std::uint64_t  maxUnits;
+        bool           hasLimit;
+    };
+
+    struct ResourceUsage final
+    {
+        ResourceId                        resource;
+        std::vector<ResourceUsageAccount> accounts;
+        std::uint64_t                     effectiveLimit;
+        std::uint64_t                     availableUnits;
     };
 
     using ServicePayload = std::vector<std::uint8_t>;
@@ -138,7 +188,44 @@ namespace nexus
     namespace detail
     {
         struct ServiceScopeState;
+        struct ResourceReservationState;
     }
+
+    // Move-only RAII lease. Destroying or Reset() releases its units from all
+    // ancestor resource accounts exactly once.
+    class NEXUSWASM_API ResourceReservation final
+    {
+    public:
+        ResourceReservation() noexcept = default;
+
+        ResourceReservation(const ResourceReservation&) = delete;
+        ResourceReservation& operator=(const ResourceReservation&) = delete;
+
+        ResourceReservation(ResourceReservation&&) noexcept = default;
+        ResourceReservation& operator=(ResourceReservation&&) noexcept = default;
+
+        ~ResourceReservation() = default;
+
+        [[nodiscard]]
+        bool IsActive() const noexcept
+        {
+            return static_cast<bool>(m_pState);
+        }
+
+        void Reset() noexcept
+        {
+            m_pState.reset();
+        }
+
+    private:
+        std::shared_ptr<detail::ResourceReservationState> m_pState;
+
+        explicit ResourceReservation(std::shared_ptr<detail::ResourceReservationState> state) noexcept:
+            m_pState{ std::move(state) }
+        {}
+
+        friend class ServiceScope;
+    };
 
     // Copyable host-side handle. Copies share authority and accounting.
     // This is not a guest capability token or a Wasmtime handle.
@@ -186,6 +273,27 @@ namespace nexus
             std::uint32_t    contractVersion,
             ServiceProvider  provider
         ) const;
+
+        // Runtime-only installation path for library-provided defaults.
+        // Existing Runtime providers are preserved rather than replaced.
+        [[nodiscard]]
+        Result<ProviderInstallStatus> DefineDefaultProvider(
+            const ServiceId& service,
+            std::uint32_t    contractVersion,
+            ServiceProvider  provider
+        ) const;
+
+        // A limit is configured once per resource per scope. The effective
+        // limit is the minimum configured limit along the Runtime-to-scope path.
+        [[nodiscard]]
+        Result<void> SetResourceLimit(const ResourceId& resource, std::uint64_t maxUnits) const;
+
+        // Reserves units atomically at this scope and every ancestor.
+        [[nodiscard]]
+        Result<ResourceReservation> ReserveResource(const ResourceId& resource, std::uint64_t units = 1) const;
+
+        [[nodiscard]]
+        Result<ResourceUsage> GetResourceUsage(const ResourceId& resource) const;
 
         [[nodiscard]]
         Result<ResourceAccount> GetResourceAccount(const ServiceId& service) const;

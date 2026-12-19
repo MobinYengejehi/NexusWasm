@@ -6,16 +6,16 @@ restricted WASI Preview 1 command ABI.
 
 ## Phase 10 increments
 
-1. **10.1 — Guest Toolchain & Command Bootstrap:** WASI SDK 34 integration,
+1. **10-A — Guest Toolchain & Command Bootstrap:** WASI SDK 34 integration,
    `_start` and exported memory validation, isolated command Store, exit code.
-2. **10.2 — Standard Streams:** stdin through StandardInputService and
+2. **10-B — Standard Streams:** stdin through StandardInputService and
    `fd_read`; stdout/stderr through OutputService and `fd_write`; descriptor
    metadata, close, seek behavior, and `proc_exit`.
-3. **10.3 — Arguments & Environment:** `args_sizes_get`, `args_get`,
+3. **10-C — Arguments & Environment:** `args_sizes_get`, `args_get`,
    `environ_sizes_get`, and `environ_get`.
-4. **10.4 — ClockService:** `clock_time_get` and `clock_res_get`.
-5. **10.5 — RandomService:** `random_get`.
-6. **10.6 — Standard C++ Integration & Acceptance:** SDK-built guest using
+4. **10-D — ClockService:** `clock_time_get` and `clock_res_get`.
+5. **10-E — RandomService:** `random_get`.
+6. **10-F — Standard C++ Integration & Acceptance:** SDK-built guest using
    `std::cin` / `std::getline`, `std::cout` / `std::cerr`, arguments/environment,
    chrono and random facilities; WAT coverage, capability/policy tests, memory
    validation, EOF/partial-read tests, and static/shared regression suites.
@@ -38,6 +38,7 @@ The host registers all Phase 10 contracts once at a Runtime scope:
 ```cpp
 #include <nexuswasm/Runtime.hpp>
 #include <nexuswasm/WasiServices.hpp>
+#include <nexuswasm/DefaultProviders.hpp>
 
 #include <chrono>
 #include <iostream>
@@ -51,11 +52,17 @@ using namespace nexus;
 auto runtime = Runtime::Create();
 auto root = runtime.Value().Services();
 RegisterWasiServices(root.Value());
+
+// Optional standard-library-backed defaults. This does not grant capabilities.
+auto defaults = DefineDefaultProviders(root.Value());
 ```
 
-Registration is not authorization. The host must install providers and grant
-capabilities separately. The following is illustrative; error handling is
-shortened for readability:
+Registration is not authorization. The host must grant capabilities separately.
+`DefineDefaultProviders()` is optional; it preserves any Runtime provider that
+was already defined and reports which defaults it installed or preserved.
+Hosts that need a custom backend can continue to define providers directly as
+shown below. The following custom-provider example is illustrative; error
+handling is shortened for readability:
 
 ```cpp
 OutputService::DefineProvider(root.Value(),

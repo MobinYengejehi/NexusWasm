@@ -43,6 +43,9 @@ namespace nexus
         static Result<void> DefineProvider(const ServiceScope& scope, StandardInputProvider provider);
 
         [[nodiscard]]
+        static Result<ProviderInstallStatus> DefineDefaultProvider(const ServiceScope& scope, StandardInputProvider provider);
+
+        [[nodiscard]]
         static Result<ServicePayload> Read(
             const ServiceScope& scope,
             const FrontendId&   frontend,
@@ -89,6 +92,9 @@ namespace nexus
         static Result<void> DefineProvider(const ServiceScope& scope, WasiClockProvider provider);
 
         [[nodiscard]]
+        static Result<ProviderInstallStatus> DefineDefaultProvider(const ServiceScope& scope, WasiClockProvider provider);
+
+        [[nodiscard]]
         static Result<std::uint64_t> GetTime(
             const ServiceScope& scope,
             const FrontendId&   frontend,
@@ -128,6 +134,9 @@ namespace nexus
         static Result<void> DefineProvider(const ServiceScope& scope, WasiRandomProvider provider);
 
         [[nodiscard]]
+        static Result<ProviderInstallStatus> DefineDefaultProvider(const ServiceScope& scope, WasiRandomProvider provider);
+
+        [[nodiscard]]
         static Result<ServicePayload> GetBytes(
             const ServiceScope& scope,
             const FrontendId&   frontend,
@@ -157,6 +166,9 @@ namespace nexus
 
         [[nodiscard]]
         static Result<void> DefineProvider(const ServiceScope& scope, WasiArgumentsProvider provider);
+
+        [[nodiscard]]
+        static Result<ProviderInstallStatus> DefineDefaultProvider(const ServiceScope& scope, WasiArgumentsProvider provider);
 
         [[nodiscard]]
         static Result<std::vector<std::string>> Get(
@@ -189,6 +201,9 @@ namespace nexus
 
         [[nodiscard]]
         static Result<void> DefineProvider(const ServiceScope& scope, WasiEnvironmentProvider provider);
+
+        [[nodiscard]]
+        static Result<ProviderInstallStatus> DefineDefaultProvider(const ServiceScope& scope, WasiEnvironmentProvider provider);
 
         [[nodiscard]]
         static Result<WasiEnvironment> Get(

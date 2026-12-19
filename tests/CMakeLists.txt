@@ -379,6 +379,40 @@ add_test(NAME nexuswasm.services COMMAND nexuswasm_service_tests)
 set_tests_properties(nexuswasm.services PROPERTIES TIMEOUT 30)
 
 # ------------------------------------------------------------
+# Built-in providers and resource governance tests
+# ------------------------------------------------------------
+
+add_executable(
+    nexuswasm_provider_governance_tests
+
+    ProviderGovernanceTests.cpp
+)
+
+target_link_libraries(
+    nexuswasm_provider_governance_tests
+
+    PRIVATE
+
+    NexusWasm::NexusWasm
+    Threads::Threads
+)
+
+target_compile_features(nexuswasm_provider_governance_tests PRIVATE cxx_std_17)
+
+set_target_properties(
+    nexuswasm_provider_governance_tests
+
+    PROPERTIES
+
+    CXX_EXTENSIONS OFF
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+
+nexuswasm_enable_warnings(nexuswasm_provider_governance_tests)
+add_test(NAME nexuswasm.provider_governance COMMAND nexuswasm_provider_governance_tests)
+set_tests_properties(nexuswasm.provider_governance PROPERTIES TIMEOUT 30)
+
+# ------------------------------------------------------------
 # Service runtime integration tests
 # ------------------------------------------------------------
 

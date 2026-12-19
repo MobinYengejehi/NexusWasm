@@ -75,7 +75,11 @@ RequestContext = service-scoped request state
 ResourceAccount = current usage
 ```
 
-### 🚧 10 — Standard C++ Guest Toolchain + WASI Frontends
+### ✅ 10 — Standard C++ Guest Toolchain + WASI Preview 1 Frontends
+
+The maintainer reports all 11 Windows Debug CTest entries passing with Wasmtime
+48 and WASI SDK 34, including the SDK-built standard C++ guest. Static/shared
+and cross-platform acceptance remains part of broader hardening.
 
 A normal C/C++ WASI Preview 1 command should run without Nexus-specific guest source changes. Phase 10 is deliberately split into increments so the first guest ABI surface is useful without prematurely pulling filesystem, networking, or threading into this milestone.
 
@@ -91,16 +95,68 @@ must flow through Nexus Standard Streams services while remaining standard C++ g
 
 #### Phase 10 increments
 
-- **10.1 — Guest Toolchain & Command Bootstrap:** WASI SDK integration, `wasm32-wasip1` build, `_start` validation, isolated command Store, and exit-code handling.
-- **10.2 — Standard Streams:** `fd_read` and `fd_write`, `fd_fdstat_get`, `fd_close`, `fd_seek`, and `proc_exit`; stdin is backed by StandardInputService, while stdout/stderr are backed by OutputService. All three standard descriptors remain host-controlled.
-- **10.3 — Arguments & Environment:** `args_sizes_get`, `args_get`, `environ_sizes_get`, and `environ_get`, backed by separate host-configurable ArgumentsService and EnvironmentService providers.
-- **10.4 — ClockService:** `clock_time_get` and `clock_res_get`, with explicit clock IDs and host-provided nanosecond values.
-- **10.5 — RandomService:** `random_get`, with host-supplied bytes and strict guest-memory and request-size validation.
-- **10.6 — Standard C++ Integration & Acceptance:** ordinary C++ guest coverage for `std::cin` / `std::getline`, `std::cout` / `std::cerr`, arguments/environment, chrono and random facilities where supported by the selected WASI SDK; static/shared builds, WAT tests, service-policy tests, EOF/partial-read behavior, and adversarial memory validation.
+- **10-A — Guest Toolchain & Command Bootstrap:** WASI SDK integration, `wasm32-wasip1` build, `_start` validation, isolated command Store, and exit-code handling.
+- **10-B — Standard Streams:** `fd_read` and `fd_write`, `fd_fdstat_get`, `fd_close`, `fd_seek`, and `proc_exit`; stdin is backed by StandardInputService, while stdout/stderr are backed by OutputService. All three standard descriptors remain host-controlled.
+- **10-C — Arguments & Environment:** `args_sizes_get`, `args_get`, `environ_sizes_get`, and `environ_get`, backed by separate host-configurable ArgumentsService and EnvironmentService providers.
+- **10-D — ClockService:** `clock_time_get` and `clock_res_get`, with explicit clock IDs and host-provided nanosecond values.
+- **10-E — RandomService:** `random_get`, with host-supplied bytes and strict guest-memory and request-size validation.
+- **10-F — Standard C++ Integration & Acceptance:** ordinary C++ guest coverage for `std::cin` / `std::getline`, `std::cout` / `std::cerr`, arguments/environment, chrono and random facilities where supported by the selected WASI SDK; static/shared builds, WAT tests, service-policy tests, EOF/partial-read behavior, and adversarial memory validation.
 
 All service registration, provider selection, capability grants, policy restrictions, and call accounting remain host-controlled. Registration does not grant permission, and no ambient host environment, clock, entropy source, filesystem, or network is inherited implicitly.
 
 **Explicitly outside Phase 10:** filesystem/path operations, sockets, polling/non-blocking I/O, process spawning/signals, WASI Preview 2/3 Component Model, shared-memory threads, and async WASI. Standard input is included through a synchronous, host-provided `fd_read` path; blocking readiness and polling remain deferred. Filesystem and Network remain Phases 13 and 14; shared-memory and threading work remains Phases 15–17. Preview 2 and Preview 3 are tracked as separate compatibility milestones below, not as extensions to the Preview 1 command ABI.
+
+### 🚧 10.5 — Built-in Default Providers + Advanced Capability / Resource Governance
+
+This is a pre-Phase-11 host-readiness milestone. It does not replace the
+semantic Service / Capability / Provider foundation and does not add implicit
+host authority.
+
+#### 10.5A — Optional Built-in Default Providers
+
+- Add a Runtime-only `DefineDefaultProvider()` installation path.
+- Preserve an existing Runtime provider and report `PreservedExisting`; never
+  silently replace a host-defined provider.
+- Add `DefineDefaultProviders()` for the Phase 10 WASI services, with per-service
+  opt-outs and a structured install report.
+- Provide standard stream defaults, explicit arguments/environment snapshots,
+  portable realtime/monotonic/process CPU clocks, and a standard-library random
+  source. Hosts may inject streams and values.
+- Keep host process arguments/environment opt-in; do not inherit ambient values.
+- Do not grant Capability or change ServicePolicy when installing a provider.
+
+#### 10.5B — Bounded Service Responses
+
+- Add `ServicePolicy::maxResponseBytes` and enforce it after provider execution.
+- Intersect response limits across Runtime / Realm / Program / Instance scopes.
+- Charge the dispatched call even when the provider violates its response bound.
+
+#### 10.5C — Generic Hierarchical Resource Reservations
+
+- Add namespaced `ResourceId` values and one-time per-scope resource limits.
+- Add atomic ancestor checks and move-only RAII reservations.
+- Aggregate every reservation at Runtime, Realm, Program, and Instance accounts.
+- Use the minimum configured ancestor limit; children cannot widen parent limits.
+- Provide root-to-origin usage snapshots and remaining-capacity reporting.
+- Require future services to retain a lease for the actual resource lifetime.
+
+#### 10.5D — Security and Acceptance
+
+- Verify custom-provider preservation, idempotent default installation, selective
+  defaults, and the absence of implicit Capability grants.
+- Test stream routing, argument/environment snapshots, clock/random behavior,
+  response-size enforcement, quota release, ancestor aggregation, and concurrent
+  reservation races.
+- Document which defaults are portable and where a Host should supply a custom
+  provider (notably cryptographic randomness and platform-specific clocks).
+
+**Explicitly deferred:** typed NetworkPolicy (destination/port/DNS rules),
+AudioPolicy (capture/playback/device rules), ThreadPolicy (stack/scheduler/CPU
+budgets), automatic resource discovery, Wasmtime fuel/epoch interruption,
+cancellation, and live revocation. These require their respective service or
+execution backends. A Network service can deny UDP by omitting UDP operations
+from its allowlist, but destination and port restrictions must be enforced by
+its own typed policy/provider.
 
 ### ⏳ 11 — Cross-Program Interoperability
 
@@ -237,9 +293,13 @@ Controlled keyboard, pointer, gamepad, and virtual input exposure with separate 
 
 ## Governance and performance
 
-### ⏳ 21 — Resource Governance / Scheduler / Interruption
+### ⏳ 21 — Execution Governance / Scheduler / Interruption
 
-Hierarchical quotas, execution budgets, cancellation, timeouts, fuel/epoch integration, and lifecycle cleanup.
+Extend Phase 10.5's generic hierarchical resource reservations with Wasmtime
+fuel/epoch integration, execution-time budgets, cancellation, deadlines,
+scheduler admission, stack/memory/table accounting, pending async-operation
+limits, and lifecycle cleanup. Service-specific quotas remain implemented by
+the corresponding service backend and use the shared reservation primitives.
 
 ### ⏳ 22 — Compilation Cache + Performance
 

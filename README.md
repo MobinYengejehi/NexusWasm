@@ -28,7 +28,7 @@ NexusWasm is designed so that applications, game engines, plugin systems, server
 
 ## Project status
 
-Current milestone: **Phase 10 active — Standard C++ Guest Toolchain + WASI Frontends**. Phase 09 Debug Static and Debug Shared acceptance was confirmed by the maintainer. The latest accepted main commit includes host-controlled Output, Arguments, Environment, Clock, and Random services, and the maintainer reports its 11-test Debug suite passes. This Phase 10 change set adds StandardInputService / `fd_read`; its Wasmtime 48 and WASI SDK 34 runtime acceptance is pending. Broader static/shared and cross-platform acceptance remains part of the phase gate.
+Current milestone: **Phase 10.5 active — Built-in Default Providers + Advanced Capability / Resource Governance**. The maintainer reports that the Phase 10 Preview 1 baseline, including StandardInputService / `fd_read` and the WASI SDK 34 C++ guest, passes all 11 Debug tests on the Windows development configuration. Phase 10.5 builds on the accepted service foundation with opt-in Runtime default providers, response-byte policy, and hierarchical RAII resource reservations. Static/shared and cross-platform acceptance remains part of broader hardening.
 
 | Phase / milestone | Status | Area |
 |---|---:|---|
@@ -41,7 +41,8 @@ Current milestone: **Phase 10 active — Standard C++ Guest Toolchain + WASI Fro
 | 07 | ✅ | Wasmtime Native Async Execution |
 | 08 | ✅ | Memory Models & Standard Memory Linking |
 | 09 | ✅ | Service / Capability / Provider Foundation |
-| 10 | 🚧 | Standard C++ Guest Toolchain + WASI Frontends |
+| 10 | ✅ | Standard C++ Guest Toolchain + WASI Preview 1 Frontends (maintainer-reported Debug acceptance) |
+| 10.5 | 🚧 | Built-in Default Providers + Advanced Capability / Resource Governance |
 | 11 | ⏳ | Cross-Program Interoperability |
 | 12 | ⏳ | `NEXUS_WASM` inline WebAssembly |
 | 13 | ⏳ | Filesystem Service + VFS |
@@ -54,7 +55,7 @@ Current milestone: **Phase 10 active — Standard C++ Guest Toolchain + WASI Fro
 | 18 | ⏳ | GPU Service |
 | 19 | ⏳ | Audio Service |
 | 20 | ⏳ | Input Service |
-| 21 | ⏳ | Resource Governance / Scheduler / Interruption |
+| 21 | ⏳ | Execution Governance / Scheduler / Interruption |
 | 22 | ⏳ | Compilation Cache + Performance |
 | 23 | ⏳ | Custom Linear Memory Backend |
 | 24 | ⏳ | OS Shared Memory Mapping |
@@ -364,7 +365,7 @@ Clock
 Random
 ```
 
-Registration defines semantic contracts and the Preview 1 frontend; it does not install providers or grant capabilities. Future built-in services remain:
+Registration defines semantic contracts and the Preview 1 frontend; it does not install providers or grant capabilities. Phase 10.5 adds an explicit `DefineDefaultProviders()` helper for optional Runtime defaults; it preserves existing Runtime providers and still does not grant capabilities. Future built-in services remain:
 
 ```text
 Filesystem
@@ -378,6 +379,59 @@ Input
 A host will also be able to define custom services without modifying NexusWasm core.
 
 See [docs/services-capabilities-providers.md](docs/services-capabilities-providers.md).
+
+## Phase 10.5 — Built-in Default Providers + Advanced Capability / Resource Governance
+
+Phase 10.5 adds opt-in, standard-library-backed defaults without weakening
+Host control. After `RegisterWasiServices(root)`, a host may call
+`DefineDefaultProviders(root, options)`. It installs defaults only at the
+Runtime scope, preserves any Runtime provider already defined, and returns a
+report identifying each installed or preserved provider. It never grants a
+Capability. The host can still install a custom Runtime provider before the
+helper, or override the Runtime default at Realm / Program / Instance scope.
+
+The default helper covers standard input/output/error, explicit host-supplied
+arguments and environment, realtime/monotonic/process CPU clocks, and a
+`std::random_device`-backed random provider. It does not silently inherit the
+host process environment or command line. Standard streams can be redirected
+through non-owning `std::istream` / `std::ostream` pointers whose lifetimes
+remain the Host's responsibility. Hosts requiring a guaranteed cryptographic
+random source should provide their own platform CSPRNG-backed provider.
+
+`ServicePolicy` now also bounds provider response bytes. Generic live-resource
+governance uses `ResourceId`, hierarchical `SetResourceLimit()`, and move-only
+RAII `ReserveResource()` leases. Limits aggregate at every ancestor and the
+most restrictive configured limit wins. Future Thread, Network, Audio,
+Filesystem, and GPU services must hold reservations for the actual resource
+lifetime; merely configuring a limit does not automatically track allocations.
+
+```cpp
+#include <nexuswasm/DefaultProviders.hpp>
+#include <nexuswasm/Runtime.hpp>
+#include <nexuswasm/WasiServices.hpp>
+
+using namespace nexus;
+
+auto runtime = Runtime::Create();
+auto rootResult = runtime.Value().Services();
+auto& root = rootResult.Value();
+RegisterWasiServices(root);
+auto defaults = DefineDefaultProviders(root); // opt-in; no capabilities granted
+
+auto realm = runtime.Value().CreateRealm();
+auto realmServices = realm.Value().Services();
+auto program = realm.Value().CreateProgram();
+auto programServices = program.Value().Services();
+
+const ResourceId workers{ "nexus.thread.concurrent" };
+root.SetResourceLimit(workers, 16);
+realmServices.Value().SetResourceLimit(workers, 4);
+auto workerSlot = programServices.Value().ReserveResource(workers); // releases on destruction
+```
+
+See [Default Providers](docs/default-providers.md),
+[Service / Capability / Provider](docs/services-capabilities-providers.md),
+and [Resource Governance](docs/resource-governance.md).
 
 ---
 
