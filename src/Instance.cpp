@@ -16,42 +16,42 @@ namespace nexus
 {
     namespace
     {
-        wasm_valkind_t ToWasmKind(const detail::ScalerKind kind)
+        wasm_valkind_t ToWasmKind(const detail::ScalarKind kind)
         {
             switch (kind)
             {
-            case detail::ScalerKind::I32:
+            case detail::ScalarKind::I32:
                 return WASM_I32;
-            case detail::ScalerKind::I64:
+            case detail::ScalarKind::I64:
                 return WASM_I64;
-            case detail::ScalerKind::F32:
+            case detail::ScalarKind::F32:
                 return WASM_F32;
-            case detail::ScalerKind::F64:
+            case detail::ScalarKind::F64:
                 return WASM_F64;
             }
 
             return WASM_I32;
         }
 
-        wasmtime_val_t ToWasmtimeValue(const detail::ScalerValue& value)
+        wasmtime_val_t ToWasmtimeValue(const detail::ScalarValue& value)
         {
             wasmtime_val_t result{};
 
             switch (value.kind)
             {
-            case detail::ScalerKind::I32:
+            case detail::ScalarKind::I32:
                 result.kind = WASMTIME_I32;
                 result.of.i32 = value.i32;
                 break;
-            case detail::ScalerKind::I64:
+            case detail::ScalarKind::I64:
                 result.kind = WASMTIME_I64;
                 result.of.i64 = value.i64;
                 break;
-            case detail::ScalerKind::F32:
+            case detail::ScalarKind::F32:
                 result.kind = WASMTIME_F32;
                 result.of.f32 = value.f32;
                 break;
-            case detail::ScalerKind::F64:
+            case detail::ScalarKind::F64:
                 result.kind = WASMTIME_F64;
                 result.of.f64 = value.f64;
                 break;
@@ -60,30 +60,30 @@ namespace nexus
             return result;
         }
 
-        detail::ScalerValue FromWasmtimeValue(const wasmtime_val_t& value)
+        detail::ScalarValue FromWasmtimeValue(const wasmtime_val_t& value)
         {
-            detail::ScalerValue result{};
+            detail::ScalarValue result{};
 
             switch (value.kind)
             {
             case WASMTIME_I32:
-                result.kind = detail::ScalerKind::I32;
+                result.kind = detail::ScalarKind::I32;
                 result.i32 = value.of.i32;
                 break;
             case WASMTIME_I64:
-                result.kind = detail::ScalerKind::I64;
+                result.kind = detail::ScalarKind::I64;
                 result.i64 = value.of.i64;
                 break;
             case WASMTIME_F32:
-                result.kind = detail::ScalerKind::F32;
+                result.kind = detail::ScalarKind::F32;
                 result.f32 = value.of.f32;
                 break;
             case WASMTIME_F64:
-                result.kind = detail::ScalerKind::F64;
+                result.kind = detail::ScalarKind::F64;
                 result.f64 = value.of.f64;
                 break;
             default:
-                result.kind = detail::ScalerKind::I32;
+                result.kind = detail::ScalarKind::I32;
                 result.i32 = 0;
                 break;
             }
@@ -154,9 +154,9 @@ namespace nexus
             wasmtime_context_t*        context,
             const wasmtime_instance_t& instance,
             const std::string_view     name,
-            const detail::ScalerValue* args,
+            const detail::ScalarValue* args,
             const std::size_t          argumentCount,
-            const detail::ScalerKind   expectedResult
+            const detail::ScalarKind   expectedResult
         )
         {
             wasmtime_extern_t exportItem{};
@@ -256,7 +256,7 @@ namespace nexus
         }
 
         std::vector<wasmtime_val_t> PackWasmtimeArguments(
-            const detail::ScalerValue* args,
+            const detail::ScalarValue* args,
             const std::size_t          argumentCount
         )
         {
@@ -360,7 +360,7 @@ namespace nexus
             return AsyncPollStatus::Ready;
         }
 
-        Result<ScalerValue> TakeAsyncCallResult(const std::shared_ptr<AsyncCallState>& state)
+        Result<ScalarValue> TakeAsyncCallResult(const std::shared_ptr<AsyncCallState>& state)
         {
             if (!state)
             {
@@ -419,11 +419,52 @@ namespace nexus
     Instance::Instance(Instance&&) noexcept = default;
     Instance& Instance::operator=(Instance&&) noexcept = default;
 
-    Result<detail::ScalerValue> Instance::CallScaler(
+    Result<void> Instance::ValidateScalarExport(
         const std::string_view     name,
-        const detail::ScalerValue* args,
+        const detail::ScalarValue* args,
         const std::size_t          argumentCount,
-        const detail::ScalerKind   expectedResult
+        const detail::ScalarKind   expectedResult
+    ) const
+    {
+        const auto domain = m_pState ? m_pState->domain.lock() : nullptr;
+        if (!domain)
+        {
+            return Error{
+                ErrorCode::InvalidState,
+                "Instance or owning domain is not live."
+            };
+        }
+
+        auto lease = domain->executionState.Acquire(
+            detail::StoreExecutionOperation::ExclusiveMutation,
+            "interop export inspection"
+        );
+        if (!lease)
+        {
+            return lease.GetError();
+        }
+
+        auto function = ResolveFunction(
+            wasmtime_store_context(domain->store.get()),
+            m_pState->instance,
+            name,
+            args,
+            argumentCount,
+            expectedResult
+        );
+        if (!function)
+        {
+            return function.GetError();
+        }
+
+        return {};
+    }
+
+    Result<detail::ScalarValue> Instance::CallScalar(
+        const std::string_view     name,
+        const detail::ScalarValue* args,
+        const std::size_t          argumentCount,
+        const detail::ScalarKind   expectedResult
     )
     {
         if (!m_pState)
@@ -505,11 +546,11 @@ namespace nexus
         return FromWasmtimeValue(result);
     }
 
-    Result<std::shared_ptr<detail::AsyncCallState>> Instance::CallScalerAsync(
+    Result<std::shared_ptr<detail::AsyncCallState>> Instance::CallScalarAsync(
         const std::string_view     name,
-        const detail::ScalerValue* args,
+        const detail::ScalarValue* args,
         const std::size_t          argumentCount,
-        const detail::ScalerKind   expectedResult
+        const detail::ScalarKind   expectedResult
     )
     {
         if (!m_pState)

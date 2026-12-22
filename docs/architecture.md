@@ -32,7 +32,7 @@ Runtime
 
 ## Host-service layer
 
-Phase 09 implements the host-side foundation through explicit service identity, registered frontend IDs, policy, hierarchical call accounting, provider resolution, and service-scoped request contexts. Phase 10 adds a restricted WASI Preview 1 command frontend backed by StandardInput, Output, Arguments, Environment, Clock, and Random services. Providers and capability grants remain explicit host decisions. Phase 11 plans Realm-scoped Cross-Program Interoperability through typed Nexus dispatch; it is distinct from same-Store Module Graph linking. Filesystem, networking, polling, and threading are later phases.
+Phase 09 implements the host-side foundation through explicit service identity, registered frontend IDs, policy, hierarchical call accounting, provider resolution, and service-scoped request contexts. Phase 10 adds a restricted WASI Preview 1 command frontend backed by StandardInput, Output, Arguments, Environment, Clock, and Random services. Providers and capability grants remain explicit host decisions. Phase 11 implements the Realm-scoped scalar baseline of Cross-Program Interoperability through typed Nexus dispatch, separate from same-Store Module Graph linking. Peer endpoint authority is independent of host-service capabilities; both use Phase 10.5 resource reservations. Filesystem, networking, polling, and threading are later phases.
 
 ```text
 Frontend

@@ -9,7 +9,7 @@ The goal is to provide a reusable runtime layer that combines:
 - Wasmtime-based WebAssembly execution
 - a structured Runtime / Realm / Program / ExecutionDomain model
 - module graphs and direct WebAssembly linking
-- multi-language modules within one Program and planned Cross-Program Interoperability
+- multi-language modules within one Program and Realm-scoped scalar Cross-Program Interoperability
 - native Wasmtime asynchronous execution
 - standard C/C++ + WASI guest support
 - a strongly typed Service / Capability / Policy / Provider architecture
@@ -28,7 +28,7 @@ NexusWasm is designed so that applications, game engines, plugin systems, server
 
 ## Project status
 
-Current milestone: **Phase 10.5 active — Built-in Default Providers + Advanced Capability / Resource Governance**. The maintainer reports that the Phase 10 Preview 1 baseline, including StandardInputService / `fd_read` and the WASI SDK 34 C++ guest, passes all 11 Debug tests on the Windows development configuration. Phase 10.5 builds on the accepted service foundation with opt-in Runtime default providers, response-byte policy, and hierarchical RAII resource reservations. Static/shared and cross-platform acceptance remains part of broader hardening.
+Current milestone: **Phase 11 active — Cross-Program Interoperability (scalar baseline)**. The maintainer reports all 12 Windows Debug tests passing after Phase 10.5. Phase 11 introduces explicit same-Realm peer authority, versioned scalar endpoints, hierarchical accounting, and synchronous/native-async calls, including a real Core Wasm import/export bridge between separate Stores. The Phase 11 acceptance gate remains open pending maintainer verification on Windows.
 
 | Phase / milestone | Status | Area |
 |---|---:|---|
@@ -42,8 +42,8 @@ Current milestone: **Phase 10.5 active — Built-in Default Providers + Advanced
 | 08 | ✅ | Memory Models & Standard Memory Linking |
 | 09 | ✅ | Service / Capability / Provider Foundation |
 | 10 | ✅ | Standard C++ Guest Toolchain + WASI Preview 1 Frontends (maintainer-reported Debug acceptance) |
-| 10.5 | 🚧 | Built-in Default Providers + Advanced Capability / Resource Governance |
-| 11 | ⏳ | Cross-Program Interoperability |
+| 10.5 | ✅ | Built-in Default Providers + Advanced Capability / Resource Governance |
+| 11 | 🚧 | Cross-Program Interoperability (scalar baseline implemented; target acceptance pending) |
 | 12 | ⏳ | `NEXUS_WASM` inline WebAssembly |
 | 13 | ⏳ | Filesystem Service + VFS |
 | 14 | ⏳ | Network Service + Poll Service |
@@ -244,10 +244,19 @@ into this ordinary Program Module Graph.
 ### Cross-Program calls
 
 A different Program has a different Store. Direct Wasmtime function or memory
-linking across those Program boundaries is invalid. Phase 11 plans a separate
-Nexus-level Cross-Program dispatch mechanism, initially scoped to Programs in
-the same Realm, with typed/versioned contracts, explicit authority, bounded
-payload transfer, and lifecycle-aware sync/async calls.
+linking across those Program boundaries is invalid. Phase 11 introduces a
+Realm-scoped Nexus dispatcher with versioned scalar contracts, receiver
+allowlists, explicit outbound bindings, call budgets and hierarchical live
+resource leases. The Host can publish a Wasm export with
+`Program::PublishExport()`, bind it using `Program::BindEndpoint()` and install a
+normal Core Wasm import with `Program::DefineInteropImport()`. Guest imports
+use the Phase 07 native async entrypoints; the callee may also suspend natively.
+No Store object or raw pointer crosses the boundary.
+
+Both sides have independent authority and restrictions; discovery alone does
+not authorize a call. The initial implementation allows one in-flight interop
+call per participating Program, rejects nested/cyclic calls, and supports
+cooperative cancellation/deadlines rather than hard CPU interruption.
 
 See [docs/module-linking.md](docs/module-linking.md) and
 [docs/cross-program-interoperability.md](docs/cross-program-interoperability.md).

@@ -5,6 +5,7 @@
 
 #include "execution/StoreExecutionState.hpp"
 #include "module/ModuleMetadata.hpp"
+#include "interop/InteropRouter.hpp"
 
 #include <nexuswasm/Service.hpp>
 
@@ -93,6 +94,8 @@ namespace nexus::detail
         std::shared_ptr<EngineState> engine;
 
         ServiceScope services;
+
+        std::shared_ptr<InteropRouter> interop = std::make_shared<InteropRouter>();
 
         RealmState(
             std::shared_ptr<EngineState> engineState,

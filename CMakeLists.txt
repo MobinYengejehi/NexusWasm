@@ -92,6 +92,9 @@ add_library(
     src/module/ModuleMetadata.cpp
     src/module/ModuleGraph.cpp
 
+    src/interop/InteropRouter.cpp
+    src/interop/ProgramInterop.cpp
+
     src/service/Service.cpp
     src/service/ServiceAccess.cpp
     src/service/OutputService.cpp
@@ -212,11 +215,12 @@ target_sources(
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Runtime.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Realm.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Program.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/ProgramInterop.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/ExecutionDomain.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Module.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Instance.hpp"
 
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/detail/Scaler.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/detail/Scalar.hpp"
 
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Version.hpp"
 

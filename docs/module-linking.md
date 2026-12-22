@@ -57,8 +57,10 @@ must not be passed directly into Store B. A Program boundary normally carries
 a separate ExecutionDomain / Store, even when both Programs belong to the same
 Realm.
 
-Phase 11 plans Nexus-level Cross-Program dispatch for multiple Programs within
-a Realm. It will use typed/versioned endpoint contracts, explicit authority,
-resource accounting, and bounded owned payload transfer. It is not a
+Phase 11 implements the scalar baseline of Nexus-level Cross-Program dispatch
+for multiple Programs within a Realm. It uses typed/versioned endpoint
+contracts, explicit authority, resource accounting, and bounded owned scalar
+values. Guest imports use native async entrypoints; async Module Graph
+instantiation remains deferred. It is not a
 cross-Store Wasmtime linker and does not expose raw guest pointers. See
 [cross-program-interoperability.md](cross-program-interoperability.md).

@@ -488,9 +488,7 @@ int RunTests()
     // ========================================================
     // TEST 3 — Independent branches
     //
-    //          root
-    //         /    \
-    //      left    right
+    // root -> left, right (independent dependencies)
     // ========================================================
 
     auto leftResult =

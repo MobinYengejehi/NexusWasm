@@ -78,7 +78,21 @@ namespace nexus
 
         ResourceLimitExceeded,
         ResourceLimitConfigurationConflict,
-        InvalidResourceRequest
+        InvalidResourceRequest,
+
+        InteropInvalidContract,
+        InteropProgramClosed,
+        InteropCapabilityDenied,
+        InteropEndpointNotFound,
+        InteropDuplicateEndpoint,
+        InteropContractMismatch,
+        InteropDuplicateBinding,
+        InteropBusy,
+        InteropPolicyDenied,
+        InteropQuotaExceeded,
+        InteropCancelled,
+        InteropDeadlineExceeded,
+        InteropHandlerFailed
     };
 
     class Error final

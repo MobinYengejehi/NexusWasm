@@ -106,9 +106,9 @@ All service registration, provider selection, capability grants, policy restrict
 
 **Explicitly outside Phase 10:** filesystem/path operations, sockets, polling/non-blocking I/O, process spawning/signals, WASI Preview 2/3 Component Model, shared-memory threads, and async WASI. Standard input is included through a synchronous, host-provided `fd_read` path; blocking readiness and polling remain deferred. Filesystem and Network remain Phases 13 and 14; shared-memory and threading work remains Phases 15–17. Preview 2 and Preview 3 are tracked as separate compatibility milestones below, not as extensions to the Preview 1 command ABI.
 
-### 🚧 10.5 — Built-in Default Providers + Advanced Capability / Resource Governance
+### ✅ 10.5 — Built-in Default Providers + Advanced Capability / Resource Governance
 
-This is a pre-Phase-11 host-readiness milestone. It does not replace the
+The maintainer accepted all 12 Windows Debug CTest entries. This is a pre-Phase-11 host-readiness milestone. It does not replace the
 semantic Service / Capability / Provider foundation and does not add implicit
 host authority.
 
@@ -158,7 +158,7 @@ execution backends. A Network service can deny UDP by omitting UDP operations
 from its allowlist, but destination and port restrictions must be enforced by
 its own typed policy/provider.
 
-### ⏳ 11 — Cross-Program Interoperability
+### 🚧 11 — Cross-Program Interoperability
 
 Enable controlled communication between separate Programs, initially within the same Realm. A Program owns one or more ExecutionDomains, and each ExecutionDomain is centered on its own Wasmtime Store. Wasmtime functions, memories, tables, and other Store-owned objects must not be passed directly between different Stores.
 
@@ -177,6 +177,34 @@ Primary goals:
 Initial scope is multiple Programs within one Realm. Cross-Realm communication requires a separately authorized broker and is not implicitly enabled. Direct shared-memory or zero-copy transfer is not the baseline; it may be added later through an explicitly governed transport when the memory architecture supports it.
 
 This phase is distinct from same-Program Module Graph linking. Same-Store modules continue to use normal WebAssembly imports/exports as the fast path; Cross-Program calls use Nexus dispatch because their Stores are isolated.
+
+#### Phase 11 increments
+
+- **11-A — Realm identity and endpoint registry:** implemented. Opaque live
+  Program identities, host-only discovery, exact versioned scalar contracts,
+  receiving caller allowlists and explicitly bound outbound ProgramLinks.
+- **11-B — Bounded synchronous and asynchronous dispatch:** implemented for the
+  scalar baseline. Four Phase 10.5 resource leases, two cumulative call budgets,
+  strict scalar validation, fail-fast overlapping/nested calls, cancellation,
+  cooperative deadlines, and stale identity detection.
+- **11-C — Core Wasm scalar bridge:** implemented. Publish real Wasm exports,
+  validate their signatures and Store ownership, and install conventional guest
+  imports through the Phase 07 native async continuation API. Independent
+  Stores support guest-to-guest calls and suspended callee cancellation.
+- **11-D — Acceptance:** all 13 Linux Debug static/shared regression and
+  integration tests pass; the Debug static UBSan run also passes all 13.
+  Maintainer Windows Debug/Debug Shared acceptance and review remain required
+  before marking the milestone complete.
+- **11-E — Expanded interoperability (follow-on):** owned serialized buffers
+  and richer typed contracts, SDK/code generation, async Module Graph
+  composition and coordinated nested/multiplexed dispatch. Hard interruption
+  depends on Phase 21. Cross-Realm brokering, WIT/Canonical ABI and zero-copy
+  transports remain separately gated.
+
+The initial contracts use only i32/i64/f32/f64, up to 64 parameters and exactly
+one result. This baseline does not provide automatic language object transfer,
+general nested scheduling or immediate revocation. See
+[Cross-Program Interoperability](docs/cross-program-interoperability.md).
 
 ### ⏳ 12 — `NEXUS_WASM`
 

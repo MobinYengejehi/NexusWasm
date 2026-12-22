@@ -609,3 +609,19 @@ else()
 
 endif()
 
+
+# ------------------------------------------------------------
+# Cross-Program interoperability tests
+# ------------------------------------------------------------
+
+add_executable(nexuswasm_program_interop_tests ProgramInteropTests.cpp TestWat.cpp)
+target_compile_definitions(nexuswasm_program_interop_tests PRIVATE
+    NEXUSWASM_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/interop")
+target_link_libraries(nexuswasm_program_interop_tests PRIVATE
+    NexusWasm::NexusWasm NexusWasm::Wasmtime Threads::Threads)
+target_compile_features(nexuswasm_program_interop_tests PRIVATE cxx_std_17)
+set_target_properties(nexuswasm_program_interop_tests PROPERTIES
+    CXX_EXTENSIONS OFF RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+nexuswasm_enable_warnings(nexuswasm_program_interop_tests)
+add_test(NAME nexuswasm.program_interop COMMAND nexuswasm_program_interop_tests)
+set_tests_properties(nexuswasm.program_interop PROPERTIES TIMEOUT 30)

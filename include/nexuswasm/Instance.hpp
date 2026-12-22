@@ -14,7 +14,7 @@
 #include <nexuswasm/Export.hpp>
 #include <nexuswasm/Result.hpp>
 #include <nexuswasm/Service.hpp>
-#include <nexuswasm/detail/Scaler.hpp>
+#include <nexuswasm/detail/Scalar.hpp>
 
 namespace nexus
 {
@@ -26,6 +26,7 @@ namespace nexus
     }
 
     class ExecutionDomain;
+    class Program;
     class AsyncInstantiation;
 
     class NEXUSWASM_API Instance final
@@ -50,22 +51,22 @@ namespace nexus
         )
         {
             static_assert(
-                detail::IsSupportedScaler<ResultType>,
+                detail::IsSupportedScalar<ResultType>,
                 "NexusWasm currently supports only i32, i64, f32 and f64 results"
             );
 
             static_assert(
-                (detail::IsSupportedScaler<std::decay_t<Args>> && ...),
+                (detail::IsSupportedScalar<std::decay_t<Args>> && ...),
                 "NexusWasm currently supports only i32, i64, f32 and f64 parameters"
             );
 
-            const std::array<detail::ScalerValue, sizeof...(Args)> packedArgs{ detail::PackScaler(args)... };
+            const std::array<detail::ScalarValue, sizeof...(Args)> packedArgs{ detail::PackScalar(args)... };
 
-            auto result = CallScaler(
+            auto result = CallScalar(
                 name,
                 packedArgs.data(),
                 packedArgs.size(),
-                detail::ScalerKindOf<ResultType>()
+                detail::ScalarKindOf<ResultType>()
             );
 
             if (!result)
@@ -73,7 +74,7 @@ namespace nexus
                 return result.GetError();
             }
 
-            return detail::UnpackScaler<ResultType>(result.Value());
+            return detail::UnpackScalar<ResultType>(result.Value());
         }
 
         template<typename ResultType, typename... Args>
@@ -84,20 +85,20 @@ namespace nexus
         )
         {
             static_assert(
-                detail::IsSupportedScaler<ResultType>,
+                detail::IsSupportedScalar<ResultType>,
                 "NexusWasm currently supports only "
                 "i32, i64, f32 and f64 async results"
             );
 
             static_assert(
-                (detail::IsSupportedScaler<std::decay_t<Args>> && ...),
+                (detail::IsSupportedScalar<std::decay_t<Args>> && ...),
                 "NexusWasm currently supports only "
                 "i32, i64, f32 and f64 async parameters"
             );
 
-            const std::array<detail::ScalerValue, sizeof...(Args)> packedArgs{ detail::PackScaler(args)... };
+            const std::array<detail::ScalarValue, sizeof...(Args)> packedArgs{ detail::PackScalar(args)... };
 
-            auto stateResult = CallScalerAsync(name, packedArgs.data(), packedArgs.size(), detail::ScalerKindOf<ResultType>());
+            auto stateResult = CallScalarAsync(name, packedArgs.data(), packedArgs.size(), detail::ScalarKindOf<ResultType>());
             if (!stateResult)
             {
                 return stateResult.GetError();
@@ -112,21 +113,30 @@ namespace nexus
         explicit Instance(std::unique_ptr<detail::InstanceState> state) noexcept;
 
         [[nodiscard]]
-        Result<detail::ScalerValue> CallScaler(
+        Result<detail::ScalarValue> CallScalar(
             std::string_view           name,
-            const detail::ScalerValue* args,
+            const detail::ScalarValue* args,
             std::size_t                argumentCount,
-            detail::ScalerKind         expectedResult
+            detail::ScalarKind         expectedResult
         );
 
         [[nodiscard]]
-        Result<std::shared_ptr<detail::AsyncCallState>> CallScalerAsync(
+        Result<std::shared_ptr<detail::AsyncCallState>> CallScalarAsync(
             std::string_view           name,
-            const detail::ScalerValue* args,
+            const detail::ScalarValue* args,
             std::size_t                argumentCount,
-            detail::ScalerKind         expectedResult
+            detail::ScalarKind         expectedResult
         );
 
+        [[nodiscard]]
+        Result<void> ValidateScalarExport(
+            std::string_view           name,
+            const detail::ScalarValue* args,
+            std::size_t                argumentCount,
+            detail::ScalarKind         expectedResult
+        ) const;
+
+        friend class Program;
         friend class ExecutionDomain;
         friend class AsyncInstantiation;
         friend class detail::ModuleGraph;

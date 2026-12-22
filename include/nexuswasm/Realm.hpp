@@ -36,6 +36,13 @@ namespace nexus
         [[nodiscard]]
         Result<Program> CreateProgram() const;
 
+        // Host discovery is metadata only; it grants no endpoint authority.
+        [[nodiscard]]
+        Result<std::vector<ProgramIdentity>> DiscoverPrograms() const;
+
+        [[nodiscard]]
+        Result<std::vector<EndpointInfo>> DiscoverEndpoints() const;
+
     private:
         std::shared_ptr<detail::RealmState> m_pState;
 

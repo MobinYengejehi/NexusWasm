@@ -130,3 +130,13 @@ The generic live-resource accounting foundation does not yet implement:
 Those are later service and execution-governance increments. They must use the
 same hierarchical accounting semantics rather than inventing unrelated quota
 systems.
+
+
+## Phase 11 peer communication
+
+The Router reserves separate inbound/outbound live call and byte resources
+using InteropResources. Program-level reservations aggregate up to Realm and
+Runtime; quotas can reject admission before cumulative caller/receiver budgets
+are charged. The four leases roll back on failed admission and release on
+completion, cancellation or operation destruction. See
+[Cross-Program Interoperability](cross-program-interoperability.md).

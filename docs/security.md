@@ -110,3 +110,17 @@ native allocations. Service-specific policy (for example Network destination
 and port restrictions, Audio capture permissions, or Thread stack limits) must
 be enforced by the corresponding service backend in addition to generic
 Capability checks and resource accounting.
+
+
+### Cross-Program interoperability (Phase 11 baseline)
+
+ProgramIdentity is a host-only, non-owning identity. Discovery does not grant
+access. Both a callee's explicit caller allowlist and a host-created outbound
+binding are required, and exact scalar contracts are checked on both sides.
+Cross-Realm calls, forged/stale identities, incompatible types and overlapping
+interop calls fail closed. The transport never dereferences guest pointers or
+passes Store-owned objects between Stores. Resource quotas apply to both peers.
+Cooperative deadlines are not fuel/epoch interruption; hosts must serialize
+Realm interop operations and drop/drain pending calls on shutdown. See
+[cross-program-interoperability.md](cross-program-interoperability.md) for
+limits and lifecycle details.

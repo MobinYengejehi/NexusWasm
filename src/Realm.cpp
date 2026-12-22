@@ -15,6 +15,32 @@ namespace nexus
     Realm::Realm(Realm&&) noexcept = default;
     Realm& Realm::operator=(Realm&&) noexcept = default;
 
+    Result<std::vector<ProgramIdentity>> Realm::DiscoverPrograms() const
+    {
+        if (!m_pState)
+        {
+            return Error{
+                ErrorCode::InvalidState,
+                "Realm is in a moved-from state."
+            };
+        }
+
+        return m_pState->interop->DiscoverPrograms();
+    }
+
+    Result<std::vector<EndpointInfo>> Realm::DiscoverEndpoints() const
+    {
+        if (!m_pState)
+        {
+            return Error{
+                ErrorCode::InvalidState,
+                "Realm is in a moved-from state."
+            };
+        }
+
+        return m_pState->interop->DiscoverEndpoints();
+    }
+
     Result<Program> Realm::CreateProgram() const
     {
         if (!m_pState)

@@ -73,9 +73,12 @@ Program Module Graph.
 
 Separate Programs have separate Store ownership boundaries. Their Wasmtime
 functions and memories cannot be linked or passed directly between Stores.
-Phase 11 plans a Realm-scoped Nexus dispatcher for typed, versioned Program
-endpoints, with explicit caller/callee authority, bounded owned payloads,
+Phase 11 implements a Realm-scoped Nexus dispatcher for typed, versioned scalar
+Program endpoints, with explicit caller/callee authority, bounded owned values,
 resource accounting, and lifecycle-aware synchronous/asynchronous calls.
+Program identities survive moves but do not retain the Program. Pending work
+must be drained or dropped at shutdown; simultaneous OS-thread access to the
+same Realm's interop router is unsupported.
 The initial scope is multiple Programs within one Realm; cross-Realm calls are
 not implicitly permitted. Direct shared-memory or zero-copy transport is a
 separate future optimization, not an assumption of this interface.

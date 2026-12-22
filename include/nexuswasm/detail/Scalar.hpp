@@ -8,7 +8,7 @@
 
 namespace nexus::detail
 {
-    enum class ScalerKind: std::uint8_t
+    enum class ScalarKind: std::uint8_t
     {
         I32,
         I64,
@@ -16,9 +16,9 @@ namespace nexus::detail
         F64
     };
 
-    struct ScalerValue final
+    struct ScalarValue final
     {
-        ScalerKind kind;
+        ScalarKind kind;
 
         union
         {
@@ -31,7 +31,7 @@ namespace nexus::detail
     };
 
     template<typename T>
-    inline constexpr bool IsSupportedScaler = (
+    inline constexpr bool IsSupportedScalar = (
         std::is_same_v<T, std::int32_t> ||
         std::is_same_v<T, std::int64_t> ||
         std::is_same_v<T, float> ||
@@ -39,36 +39,36 @@ namespace nexus::detail
     );
 
     template<typename T>
-    constexpr ScalerKind ScalerKindOf()
+    constexpr ScalarKind ScalarKindOf()
     {
-        static_assert(IsSupportedScaler<T>, "Unsupported NexusWasm scaler type");
+        static_assert(IsSupportedScalar<T>, "Unsupported NexusWasm scalar type");
 
         if constexpr(std::is_same_v<T, std::int32_t>)
         {
-            return ScalerKind::I32;
+            return ScalarKind::I32;
         }
         else if constexpr(std::is_same_v<T, std::int64_t>)
         {
-            return ScalerKind::I64;
+            return ScalarKind::I64;
         }
         else if constexpr(std::is_same_v<T, float>)
         {
-            return ScalerKind::F32;
+            return ScalarKind::F32;
         }
         else
         {
-            return ScalerKind::F64;
+            return ScalarKind::F64;
         }
     }
 
     template<typename T>
-    ScalerValue PackScaler(const T value)
+    ScalarValue PackScalar(const T value)
     {
         using Type = std::decay_t<T>;
-        static_assert(IsSupportedScaler<Type>, "Unsupported NexusWasm scaler argument");
+        static_assert(IsSupportedScalar<Type>, "Unsupported NexusWasm scalar argument");
 
-        ScalerValue result{};
-        result.kind = ScalerKindOf<Type>();
+        ScalarValue result{};
+        result.kind = ScalarKindOf<Type>();
 
         if constexpr(std::is_same_v<Type, std::int32_t>)
         {
@@ -91,9 +91,9 @@ namespace nexus::detail
     }
 
     template<typename T>
-    T UnpackScaler(const ScalerValue& value)
+    T UnpackScalar(const ScalarValue& value)
     {
-        static_assert(IsSupportedScaler<T>, "Unsupported NexusWasm scaler result");
+        static_assert(IsSupportedScalar<T>, "Unsupported NexusWasm scalar result");
 
         if constexpr(std::is_same_v<T, std::int32_t>)
         {

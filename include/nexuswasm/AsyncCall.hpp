@@ -9,7 +9,7 @@
 
 #include <nexuswasm/Export.hpp>
 #include <nexuswasm/Result.hpp>
-#include <nexuswasm/detail/Scaler.hpp>
+#include <nexuswasm/detail/Scalar.hpp>
 
 namespace nexus
 {
@@ -29,7 +29,7 @@ namespace nexus
         );
 
         [[nodiscard]]
-        NEXUSWASM_API Result<ScalerValue> TakeAsyncCallResult(
+        NEXUSWASM_API Result<ScalarValue> TakeAsyncCallResult(
             const std::shared_ptr<AsyncCallState>& state
         );
     }
@@ -41,7 +41,7 @@ namespace nexus
     {
     public:
         static_assert(
-            detail::IsSupportedScaler<ResultType>,
+            detail::IsSupportedScalar<ResultType>,
             "NexusWasm currently supports only "
             "i32, i64, f32 and f64 async results"
         );
@@ -69,7 +69,7 @@ namespace nexus
                 return result.GetError();
             }
 
-            return detail::UnpackScaler<ResultType>(result.Value());
+            return detail::UnpackScalar<ResultType>(result.Value());
         }
 
         [[nodiscard]]
