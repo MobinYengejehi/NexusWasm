@@ -158,7 +158,7 @@ execution backends. A Network service can deny UDP by omitting UDP operations
 from its allowlist, but destination and port restrictions must be enforced by
 its own typed policy/provider.
 
-### 🚧 11 — Cross-Program Interoperability
+### ✅ 11 — Cross-Program Interoperability (scalar baseline)
 
 Enable controlled communication between separate Programs, initially within the same Realm. A Program owns one or more ExecutionDomains, and each ExecutionDomain is centered on its own Wasmtime Store. Wasmtime functions, memories, tables, and other Store-owned objects must not be passed directly between different Stores.
 
@@ -193,8 +193,7 @@ This phase is distinct from same-Program Module Graph linking. Same-Store module
   Stores support guest-to-guest calls and suspended callee cancellation.
 - **11-D — Acceptance:** all 13 Linux Debug static/shared regression and
   integration tests pass; the Debug static UBSan run also passes all 13.
-  Maintainer Windows Debug/Debug Shared acceptance and review remain required
-  before marking the milestone complete.
+  Maintainer subsequently confirmed Phase 11 implementation and passing local tests (2026-12-22). The scalar baseline is accepted; expanded interoperability remains follow-on.
 - **11-E — Expanded interoperability (follow-on):** owned serialized buffers
   and richer typed contracts, SDK/code generation, async Module Graph
   composition and coordinated nested/multiplexed dispatch. Hard interruption
@@ -206,18 +205,34 @@ one result. This baseline does not provide automatic language object transfer,
 general nested scheduling or immediate revocation. See
 [Cross-Program Interoperability](docs/cross-program-interoperability.md).
 
-### ⏳ 12 — `NEXUS_WASM`
+### 🚧 12 — NEXUS_WASM
 
-Add a low-level inline-WebAssembly escape hatch for C/C++ guests.
+Implement a low-level inline-WebAssembly escape hatch for C/C++ guests.
 
-Primary goals:
+- **12-A — Core ABI and authorization:** implemented, opt-in
+  `ExecutionDomain::EnableInlineWasm`, immutable exact Host-authorized
+  signature/body definitions, C/C++ guest SDK and checked versioned import.
+- **12-B — Lazy compilation and caches:** implemented, bounded Runtime
+  Engine compiled cache and per-Store instantiated cache with explicit
+  lifetime/ownership; hierarchical definition and table-slot quotas.
+- **12-C — Hot call path:** implemented, append a funcref to the caller's
+  growable table, return a wasm32 function pointer; ordinary call_indirect
+  has no Host transition, cache lookup or compilation.
+- **12-D — Multi-memory baseline:** implemented, ordered explicit non-shared
+  wasm32 imports from same-Store Instance exports. No implicit memory or
+  native pointers. General multi-memory/Memory64 remains Phase 26.
+- **12-E — Acceptance:** all 16 Linux Debug static, Debug shared and
+  Debug static UBSan tests pass with WASI SDK 34 (including real C/C++
+  guests). Cache/hot-path verification, memory isolation and bounds,
+  Module Graph, quotas and lifecycle are covered. Maintainer Windows
+  target acceptance pending.
+- **12-F — Follow-on:** native-async cold resolution (the current resolver
+  rejects calls under native async execution), custom WASI runner integration,
+  per-Instance resolver authorization, optional vetted guest-driven dynamic
+  compilation, cache eviction and advanced memory/threaded initialization.
+  Production execution interruption is gated on Phase 21.
 
-- lazy compilation
-- global compiled-module cache
-- per-Store instantiated cache
-- function-table integration
-- zero host transition on resolved hot calls
-- multi-memory access
+See [NEXUS_WASM](docs/nexus-wasm-inline.md).
 
 ---
 
@@ -229,7 +244,7 @@ Support WASI filesystem frontends with replaceable providers and virtual mounts.
 
 ### ⏳ 14 — Network Service + Poll Service
 
-Support standard networking with granular host policy and portable readiness/polling semantics.
+Support standard networking with granular Host policy and portable readiness/polling semantics. Independently gate TCP, UDP, DNS, listening, TLS configuration and destination authority. Live socket limits reserve across scope ancestors and release after actual close/reaping, separately from request rate limits. Support the standard ABI and toolchain interfaces needed by portable guest networking/RPC libraries where available (gRPC compatibility is not automatic). Integrate nonblocking connect/recv/send/poll with the M:N scheduling/readiness architecture; avoid blocking a native worker.
 
 ---
 
@@ -287,9 +302,9 @@ Primary goals:
 
 ### ⏳ 15 — Standard WebAssembly Shared Memory
 
-Support true WebAssembly shared memory for concurrent worker execution and atomics.
+Support true WebAssembly shared memory for concurrent worker execution and atomics. Prove ABI-correct memory, stack, TLS and allocator sharing across separate execution contexts/Stores without cross-Store Wasmtime handles. Establish atomic wait/notify feasibility before Phase 16.
 
-### ⏳ 16 — Standard C++ Multithreading
+### ⏳ 16 — Standard C++ Multithreading + M:N Scheduling Foundation
 
 Target ordinary C++ guest code:
 
@@ -301,9 +316,27 @@ std::atomic
 thread_local
 ```
 
-### ⏳ 17 — Command Transport + Execution Lanes
+**Required architecture:** M logical guest threads on N Host-controlled native
+workers, including M:1 and 1:1, externally driven scheduling or explicitly
+configured native pools, separate thread/parallelism budgets, per-scope live
+reservations, readiness queues, synchronization waits and safe Store ownership.
+A guest std::thread must not automatically create a native worker. Prove
+nonblocking atomic wait/notify or a supported ABI adapter; do not assume
+arbitrary Wasmtime continuation migration, resumable fuel/epoch traps or
+standard C++ ABI compatibility until tested.
 
-Create high-throughput internal queues and host-defined execution lanes for thread-affine services.
+See [Execution Scheduler](docs/execution-scheduler.md),
+[Guest Threading](docs/guest-threading.md).
+
+### ⏳ 17 — Command Transport + Host Executors / Execution Lanes
+
+Create bounded internal queues and Host-defined executors for thread-affine
+services. Guest operations suspend while the selected executor processes
+owned requests (e.g. MTA game/Lua natives on the Host main thread).
+Validate handle generation/lifetime and capability at execution, prevent
+main-thread dependency cycles and lock-across-suspend, and return completion
+to the requesting logical context. Support Host tick-driven executors
+without implicit OS threads. See [Host Executors](docs/host-executors.md).
 
 ### ⏳ 18 — GPU Service
 
@@ -328,6 +361,13 @@ fuel/epoch integration, execution-time budgets, cancellation, deadlines,
 scheduler admission, stack/memory/table accounting, pending async-operation
 limits, and lifecycle cleanup. Service-specific quotas remain implemented by
 the corresponding service backend and use the shared reservation primitives.
+Harden the Phase 16 M:N scheduler: fairness, bounded admission/tick budgets,
+safe cancellation and wakeup, worker affinity, and Host process protection.
+Detect runtime-visible dependency cycles; optional guest debugging may
+diagnose races/deadlocks, but the runtime cannot guarantee guest program
+correctness. Do not terminate native threads or force-unlock guest mutexes.
+Distinguish resumable scheduling from terminating interruption.
+See [Concurrency Safety](docs/concurrency-safety.md).
 
 ### ⏳ 22 — Compilation Cache + Performance
 
@@ -371,7 +411,7 @@ Later targets may include Linux arm64 and Windows arm64.
 
 Treat guest Wasm as malicious and fuzz parsers, frontends, command streams, mappings, service registries, and lifecycle edges.
 
-### ⏳ 29 — API Stabilization + Packaging
+### ⏳ 29 — API Stabilization + Comprehensive C API + Standalone SDK Packaging
 
 Finalize public API shape and support normal CMake consumption:
 
@@ -381,6 +421,21 @@ FetchContent
 find_package(NexusWasm)
 prebuilt packages
 ```
+
+Provide a versioned C host API covering every public NexusWasm subsystem,
+with opaque handles, stable ownership/allocator/error/callback rules,
+no exceptions across the ABI, and pure C static/shared consumer tests.
+Keep the C++ API and guest SDK separate.
+
+Final standalone distribution: privately statically link Wasmtime and
+other redistributable third-party dependencies into NexusWasm shared
+artifacts and build a genuinely merged static archive. No separate
+third-party runtime DLL/so/dylib, backend headers or SDK should be required
+for the installed consumer; normal OS and toolchain runtime dependencies
+are exceptions. Audit licensing/notices and exported symbols. Test isolated
+installed C/C++ consumers without backend SDK presence, inspect dynamic
+dependencies and merged archive contents. See
+[C API and distribution](docs/c-api-and-distribution.md).
 
 ### ⏳ 30 — Documentation
 

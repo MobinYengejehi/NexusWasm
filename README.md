@@ -28,7 +28,7 @@ NexusWasm is designed so that applications, game engines, plugin systems, server
 
 ## Project status
 
-Current milestone: **Phase 11 active — Cross-Program Interoperability (scalar baseline)**. The maintainer reports all 12 Windows Debug tests passing after Phase 10.5. Phase 11 introduces explicit same-Realm peer authority, versioned scalar endpoints, hierarchical accounting, and synchronous/native-async calls, including a real Core Wasm import/export bridge between separate Stores. The Phase 11 acceptance gate remains open pending maintainer verification on Windows.
+Current milestone: **Phase 12 active — NEXUS_WASM inline WebAssembly baseline**. Phase 11 is accepted by the maintainer after local implementation and passing tests. Phase 12 implements Host-authorized lazy inline Wasm resolution, Engine and Store caches, guest function-table insertion, normal indirect calls, and explicit same-Store multi-memory access. Cold resolution in async-required Stores and broader dynamic compilation remain follow-on work. Maintainer acceptance of Phase 12 is pending.
 
 | Phase / milestone | Status | Area |
 |---|---:|---|
@@ -43,15 +43,15 @@ Current milestone: **Phase 11 active — Cross-Program Interoperability (scalar 
 | 09 | ✅ | Service / Capability / Provider Foundation |
 | 10 | ✅ | Standard C++ Guest Toolchain + WASI Preview 1 Frontends (maintainer-reported Debug acceptance) |
 | 10.5 | ✅ | Built-in Default Providers + Advanced Capability / Resource Governance |
-| 11 | 🚧 | Cross-Program Interoperability (scalar baseline implemented; target acceptance pending) |
-| 12 | ⏳ | `NEXUS_WASM` inline WebAssembly |
+| 11 | ✅ | Cross-Program Interoperability (scalar baseline; maintainer accepted) |
+| 12 | 🚧 | `NEXUS_WASM` inline WebAssembly (baseline implemented; acceptance pending) |
 | 13 | ⏳ | Filesystem Service + VFS |
 | 14 | ⏳ | Network Service + Poll Service |
 | WASI 0.2 | ⏳ | Preview 2 Component Model frontend (cross-cutting compatibility milestone) |
 | WASI 0.3 | ⏳ | Preview 3 native async Component Model frontend (cross-cutting compatibility milestone) |
 | 15 | ⏳ | Standard WebAssembly Shared Memory |
-| 16 | ⏳ | Standard C++ Multithreading |
-| 17 | ⏳ | Command Transport + Execution Lanes |
+| 16 | ⏳ | Standard C++ Multithreading + M:N scheduling foundation |
+| 17 | ⏳ | Command Transport + Host Executors / Execution Lanes |
 | 18 | ⏳ | GPU Service |
 | 19 | ⏳ | Audio Service |
 | 20 | ⏳ | Input Service |
@@ -63,7 +63,7 @@ Current milestone: **Phase 11 active — Cross-Program Interoperability (scalar 
 | 26 | ⏳ | Advanced Multi-Memory + Memory64 |
 | 27 | ⏳ | Cross-platform Hardening |
 | 28 | ⏳ | Security / Fuzzing / Stress |
-| 29 | ⏳ | API Stabilization + Packaging |
+| 29 | ⏳ | API Stabilization + Comprehensive C API + Standalone SDK Packaging |
 | 30 | ⏳ | Documentation |
 | 31 | ⏳ | Examples / Tutorials |
 | 32 | ⏳ | Release Candidate |
@@ -508,13 +508,15 @@ See [docs/memory.md](docs/memory.md).
 
 ---
 
-## `NEXUS_WASM` — planned inline WebAssembly escape hatch
+## `NEXUS_WASM` — inline WebAssembly escape hatch
 
-`NEXUS_WASM` is planned as an advanced low-level feature for C/C++ guests that need direct access to WebAssembly features not conveniently exposed by the compiler.
+`NEXUS_WASM` is an advanced low-level feature for C/C++ guests that need direct access to WebAssembly features not conveniently exposed by the compiler.
 
-Conceptual usage:
+Guest usage (clang wasm32):
 
 ```cpp
+#include <nexuswasm/guest/InlineWasm.h>
+
 using Add = int(*)(int, int);
 
 Add add = NEXUS_WASM(
@@ -544,11 +546,11 @@ insert function into the guest's function table
 return the guest ABI function reference
 ```
 
-After that, calls should be ordinary WebAssembly indirect calls with **no Nexus host transition on the hot path**.
+After that, calls are ordinary WebAssembly indirect calls with **no Nexus host transition on the hot path**. Re-evaluating the macro itself performs another resolution; retain the resulting function pointer.
 
-A major use case is multi-memory access from inline Wasm while normal C++ continues using memory 0.
+A major use case is multi-memory access from inline Wasm while normal C++ continues using memory 0. The Host explicitly opts in through `ExecutionDomain::EnableInlineWasm()` and registers exact signature/body and optional memory bindings with `DefineInlineWasm()`. No arbitrary guest-supplied compilation, implicit native memory, or cross-Store handle transfer is permitted. Hierarchical definition/table-slot quotas are enforced. The baseline uses synchronous cold resolution with ordinary wasm32 memories; the already-resolved function pointer works from a native async call as well.
 
-See [docs/nexus-wasm-inline.md](docs/nexus-wasm-inline.md).
+C and C++ guests must export memory and a growable function table. See [the API, linker flags, examples and limitations](docs/nexus-wasm-inline.md).
 
 ---
 
@@ -731,15 +733,15 @@ std::thread worker([]
 worker.join();
 ```
 
-Internally, NexusWasm will map the selected current WebAssembly/WASI threading model onto separate execution domains/stores where required while sharing the same WebAssembly SharedMemory.
+Internally, NexusWasm will map the supported WebAssembly/WASI threading ABI onto appropriate execution contexts/Stores sharing authorized WebAssembly SharedMemory. The required scheduler model is **M:N**: multiple logical guest threads can run on one or several Host-authorized native workers. Guest thread creation is independent of native worker creation. Host controls worker count, per-Program concurrency, affinity, readiness queues, and hierarchical live-thread quotas. Guest I/O, synchronization and Host Executor waits must release native worker capacity without violating Store ownership. Backend migration, atomic wait behavior and resumable time slicing require feasibility tests; they are not implemented yet.
 
-See [docs/threading.md](docs/threading.md).
+See [threading](docs/threading.md), [M:N execution scheduler](docs/execution-scheduler.md), [guest threading](docs/guest-threading.md), and [concurrency safety](docs/concurrency-safety.md).
 
 ---
 
-## Command transport and execution lanes — planned
+## Command transport and Host Executors — planned
 
-Some host operations must execute on a specific host thread or context.
+Some host operations must execute on a specific host thread or context. Host-defined Executors perform these operations on the correct native context; the guest scheduler suspends only the requesting guest context and resumes it on owned completion. In an MTA adapter, native game functions and Lua state stay on the main thread. The executor must not block waiting for a guest that needs its own queue. Validate capabilities, generation-checked handles, owned payloads and object lifetime before native dispatch; guest application races remain the developer's responsibility. The core stays host-engine independent. See [Host Executors](docs/host-executors.md).
 
 Examples:
 
@@ -844,6 +846,11 @@ Implemented APIs should always be treated as authoritative according to the repo
 - [Filesystem](docs/filesystem.md)
 - [Networking](docs/networking.md)
 - [Threading](docs/threading.md)
+- [M:N Execution Scheduler](docs/execution-scheduler.md)
+- [Guest Threading](docs/guest-threading.md)
+- [Host Executors](docs/host-executors.md)
+- [Concurrency Safety](docs/concurrency-safety.md)
+- [C API and standalone SDK distribution](docs/c-api-and-distribution.md)
 - [Command transport](docs/command-transport.md)
 - [NEXUS_WASM](docs/nexus-wasm-inline.md)
 - [GPU](docs/gpu.md)
@@ -855,6 +862,17 @@ Implemented APIs should always be treated as authoritative according to the repo
 
 ---
 
+## Release API and distribution — planned
+
+A comprehensive versioned C host API will cover all NexusWasm public
+subsystems alongside C++. The final SDK must hide Wasmtime and other
+private third-party dependencies, deliver a standalone NexusWasm shared
+library (plus the platform import library where required) or a genuinely
+merged static archive, with no separate third-party runtime DLLs or SDKs
+required by consumers. Normal OS/system runtime dependencies are permitted.
+Current static/shared presets are not yet proof of that final contract.
+See [C API and distribution requirements](docs/c-api-and-distribution.md).
+
 ## License
 
-See the repository license file.
+Copyright (c) 2026 MobinYengejehi. Apache License 2.0; see [LICENSE](LICENSE).

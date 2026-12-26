@@ -189,11 +189,14 @@ namespace nexus::detail
             const auto& metadata = node.module.m_pState->metadata;
             for (const auto& exported : metadata.exports)
             {
-                if (domain->HasAsyncHostFunction(node.moduleNamespace, exported.name))
+                if (
+                    domain->HasAsyncHostFunction(node.moduleNamespace, exported.name) ||
+                    domain->HasInlineWasmResolver(node.moduleNamespace, exported.name)
+                )
                 {
                     return Error{
                         ErrorCode::LinkerDefinitionFailed,
-                        "Module export conflicts with an existing async host binding: '" +
+                        "Module export conflicts with an existing host binding: '" +
                         node.moduleNamespace + "." + exported.name + "'."
                     };
                 }
@@ -220,6 +223,31 @@ namespace nexus::detail
 
             for (const auto& import : imports)
             {
+                if (domain->HasInlineWasmResolver(import.module, import.name))
+                {
+                    if (import.kind != WASM_EXTERN_FUNC)
+                    {
+                        return Error{
+                            ErrorCode::ImportKindMismatch,
+                            "NEXUS_WASM resolver import must be a function."
+                        };
+                    }
+
+                    const FunctionSignature expected{
+                        { WASM_I32, WASM_I32, WASM_I32, WASM_I32 },
+                        { WASM_I32 }
+                    };
+                    if (!FunctionSignatureEqual(import.functionSignature, expected))
+                    {
+                        return Error{
+                            ErrorCode::ImportSignatureMismatch,
+                            "NEXUS_WASM resolver signature mismatch."
+                        };
+                    }
+
+                    continue;
+                }
+
                 const auto providerIt = m_mIndex.find(import.module);
                 if (providerIt == m_mIndex.end())
                 {

@@ -41,3 +41,8 @@ Wasm resumes
 ```
 
 Guest-facing APIs remain domain-specific; the user should not have to manually serialize arbitrary raw command packets for normal operations.
+
+Execution lanes are generalized into [Host Executors](host-executors.md).
+They are distinct from native workers used for M:N guest scheduling.
+Every thread-affine request is asynchronous from the guest perspective;
+the main-thread executor does not wait synchronously for guest completion.

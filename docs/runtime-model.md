@@ -82,3 +82,27 @@ same Realm's interop router is unsupported.
 The initial scope is multiple Programs within one Realm; cross-Realm calls are
 not implicitly permitted. Direct shared-memory or zero-copy transport is a
 separate future optimization, not an assumption of this interface.
+
+## Phase 12 inline WebAssembly
+
+The Runtime Engine now owns a bounded compiled auxiliary-module cache.
+An opted-in ExecutionDomain owns its immutable inline definitions, memory
+bindings, instantiated functions and table-slot reservations. Wasmtime
+function and memory handles remain Store-local. See
+[NEXUS_WASM](nexus-wasm-inline.md).
+
+## Future scheduling and Host integration
+
+An ExecutionDomain/Store is an ownership boundary, not a native thread.
+The required M:N scheduler maps logical guest contexts to Host-configured
+native workers, preserving the exclusive Store lease. The current Realm
+interop router and Store state machine are not general concurrent
+dispatchers; their synchronization, reentrancy, lifetime and cancellation
+contracts must be hardened/proven before concurrent scheduler admission.
+
+Host-defined Executors separately route thread-affine services to the
+Host's required native context, for example MTA's main thread. A waiting
+guest must not block other scheduler contexts. See
+[Execution Scheduler](execution-scheduler.md),
+[Host Executors](host-executors.md) and
+[Concurrency Safety](concurrency-safety.md).

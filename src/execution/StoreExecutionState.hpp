@@ -141,6 +141,12 @@ namespace nexus::detail
         }
 
         [[nodiscard]]
+        bool IsAsyncActive() const noexcept
+        {
+            return m_eActivity == Activity::AsyncExecutionActive;
+        }
+
+        [[nodiscard]]
         bool IsIdle() const noexcept
         {
             return m_eActivity == Activity::Idle;

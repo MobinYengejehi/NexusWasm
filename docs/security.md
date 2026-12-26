@@ -124,3 +124,17 @@ Cooperative deadlines are not fuel/epoch interruption; hosts must serialize
 Realm interop operations and drop/drain pending calls on shutdown. See
 [cross-program-interoperability.md](cross-program-interoperability.md) for
 limits and lifecycle details.
+
+## Phase 12 baseline and planned concurrency boundary
+
+The inline resolver requires explicit Host authorization of exact snippets
+and same-Store memory exports. It uses bounded inputs, an Engine-local
+compiled cache, Store-local instances, and hierarchical definition/slot
+reservations. Guest calls to resolved pointers stay in Wasm; they are not
+checked by a Host policy callback on each invocation. See
+[NEXUS_WASM](nexus-wasm-inline.md).
+
+For future M:N threading, executor affinity, dependency diagnostics and
+in-process failure containment, see [Concurrency Safety](concurrency-safety.md)
+and [Host Executors](host-executors.md). Production interruption and true
+shared-memory safety remain gated on their respective phases.

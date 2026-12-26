@@ -41,3 +41,13 @@ The exact implementation will follow the current supported WebAssembly/WASI thre
 - shared C/C++ globals and heap where the selected ABI requires it
 
 Threading is intentionally distinct from Wasmtime async execution.
+
+## Accepted scheduler architecture
+
+Guest threading uses an M:N execution model: logical guest threads are
+scheduled on Host-authorized OS workers, including M:1 and 1:1. This is an
+architectural requirement, not a currently implemented feature or a claim
+that the current backend supports migrating every continuation. See
+[Execution Scheduler](execution-scheduler.md),
+[Guest Threading](guest-threading.md), and
+[Concurrency Safety](concurrency-safety.md) for ABI and safety gates.

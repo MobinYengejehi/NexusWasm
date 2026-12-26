@@ -10,12 +10,17 @@
 #include <nexuswasm/Service.hpp>
 
 #include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
 
 #include <wasmtime.h>
+
+#include <nexuswasm/InlineWasm.hpp>
 
 namespace nexus::detail
 {
@@ -84,6 +89,10 @@ namespace nexus::detail
     {
         EnginePtr engine;
 
+        // Engine-local compiled modules. Never cache Store-bound handles here.
+        std::mutex                                 inlineCacheMutex;
+        std::unordered_map<std::string, ModulePtr> inlineModules;
+
         explicit EngineState(wasm_engine_t* rawEngine):
             engine{ rawEngine }
         {}
@@ -124,6 +133,31 @@ namespace nexus::detail
         {}
     };
 
+    struct InlineWasmSlot final
+    {
+        std::uint32_t       index;
+        ResourceReservation reservation;
+    };
+
+    struct InlineWasmEntry final
+    {
+        std::string                    wat;
+        std::string                    signature;
+        ResourceReservation            reservation;
+        std::vector<wasmtime_extern_t> memories;
+        wasmtime_func_t                function{};
+        std::vector<InlineWasmSlot>    slots;
+        std::string                    failure;
+    };
+
+    struct InlineWasmState final
+    {
+        InlineWasmLimits     limits;
+        InlineWasmStatistics statistics;
+
+        std::unordered_map<std::string, InlineWasmEntry> definitions;
+    };
+
     struct ExecutionDomainState final
     {
         std::shared_ptr<EngineState> engine;
@@ -131,6 +165,9 @@ namespace nexus::detail
         ServiceScope services;
 
         StoreExecutionState executionState;
+
+        // Reservations outlive the Store they account for.
+        std::unique_ptr<InlineWasmState> inlineWasm;
 
         StorePtr  store;
         LinkerPtr linker;
@@ -148,6 +185,12 @@ namespace nexus::detail
             store{ std::move(storeState) },
             linker{ std::move(linkerState) }
         {}
+
+        [[nodiscard]]
+        bool HasInlineWasmResolver(std::string_view module, std::string_view name) const noexcept
+        {
+            return inlineWasm && module == "nexus.inline.v1" && name == "resolve";
+        }
 
         void RegisterAsyncHostFunction(
             const std::string_view module,

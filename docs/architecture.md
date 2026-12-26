@@ -90,3 +90,25 @@ Wasmtime Async   = how Wasm suspends/resumes
 ```
 
 This separation is important for GPU, audio, and future engine-specific integrations.
+
+## Inline execution (Phase 12 baseline)
+
+Host-authorized inline Wasm is lazily compiled once per Engine, instantiated
+within the owning Store using explicitly bound memories, and exposed through
+the guest's function table. The resolved pointer calls guest Wasm directly,
+without a Host frontend dispatch on the hot path. The current cold resolver
+requires synchronous execution. See [NEXUS_WASM](nexus-wasm-inline.md).
+
+## Planned execution and distribution architecture
+
+Guest threading requires [M:N scheduling](execution-scheduler.md), while
+Host-native affinity belongs to [Host Executors](host-executors.md).
+The [concurrency safety](concurrency-safety.md) contract protects Host
+state and process boundaries independently of guest application correctness.
+Existing single-owner interop and execution state must be synchronized or
+redesigned for this future parallel model; no such support is implied by
+Phase 12's Engine cache mutex.
+
+The backend is private. The [C API and distribution](c-api-and-distribution.md)
+milestone covers versioned C host bindings across all public features and
+standalone shared/merged-static SDK artifacts.

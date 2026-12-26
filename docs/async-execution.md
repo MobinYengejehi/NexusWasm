@@ -59,3 +59,15 @@ A Store with an active Wasmtime async call may be restricted from other operatio
 NexusWasm therefore tracks one canonical Store execution state and rejects incompatible operations rather than relying on caller discipline.
 
 Different Stores remain independent.
+
+## Future M:N scheduling and executor waits
+
+The current native async future owns a Store until completion or destruction.
+A future scheduler may release an OS worker while a guest context waits,
+but must not release its Store ownership or assume continuation migration
+is safe. Nonblocking I/O and thread-affine executor requests should each
+have independent readiness/cancellation state. See
+[Execution Scheduler](execution-scheduler.md) and
+[Host Executors](host-executors.md). Phase 12 inline cold resolution is
+synchronous-only; resolved inline function pointers may be called inside
+native async execution without another resolver transition.

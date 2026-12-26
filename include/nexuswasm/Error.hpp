@@ -92,7 +92,12 @@ namespace nexus
         InteropQuotaExceeded,
         InteropCancelled,
         InteropDeadlineExceeded,
-        InteropHandlerFailed
+        InteropHandlerFailed,
+
+        InlineWasmInvalidDefinition,
+        InlineWasmAlreadyEnabled,
+        InlineWasmNotEnabled,
+        InlineWasmDuplicateDefinition
     };
 
     class Error final

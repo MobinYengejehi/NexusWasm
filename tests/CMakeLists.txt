@@ -625,3 +625,41 @@ set_target_properties(nexuswasm_program_interop_tests PROPERTIES
 nexuswasm_enable_warnings(nexuswasm_program_interop_tests)
 add_test(NAME nexuswasm.program_interop COMMAND nexuswasm_program_interop_tests)
 set_tests_properties(nexuswasm.program_interop PROPERTIES TIMEOUT 30)
+
+# Phase 12: inline Wasm resolver and real C/C++ wasm32 function pointers.
+add_executable(nexuswasm_inline_wasm_tests InlineWasmTests.cpp)
+target_link_libraries(nexuswasm_inline_wasm_tests PRIVATE
+    NexusWasm::NexusWasm NexusWasm::Wasmtime Threads::Threads)
+target_compile_features(nexuswasm_inline_wasm_tests PRIVATE cxx_std_17)
+set_target_properties(nexuswasm_inline_wasm_tests PROPERTIES
+    CXX_EXTENSIONS OFF RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+nexuswasm_enable_warnings(nexuswasm_inline_wasm_tests)
+add_test(NAME nexuswasm.inline_wasm COMMAND nexuswasm_inline_wasm_tests)
+set_tests_properties(nexuswasm.inline_wasm PROPERTIES TIMEOUT 30)
+
+if(NEXUSWASM_WASI_SDK_ROOT)
+    foreach(_lang IN ITEMS c cpp)
+        if(_lang STREQUAL "c")
+            set(_standard c11)
+            set(_driver_lang c)
+        else()
+            set(_standard c++17)
+            set(_driver_lang c++)
+        endif()
+        set(_source "${PROJECT_SOURCE_DIR}/examples/inline/guest/inline.${_lang}")
+        set(_wasm "${CMAKE_CURRENT_BINARY_DIR}/wasi/inline_${_lang}.wasm")
+        add_custom_command(OUTPUT "${_wasm}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/wasi"
+            COMMAND "${NEXUSWASM_WASI_CLANGXX}" --target=wasm32-wasip1
+                "--sysroot=${_wasi_sysroot}" -x "${_driver_lang}" "-std=${_standard}" -O2
+                -nostdlib -Wl,--no-entry -Wl,--export-memory -Wl,--export-table -Wl,--growable-table
+                "-I${PROJECT_SOURCE_DIR}/include" "${_source}" -o "${_wasm}"
+            DEPENDS "${_source}" "${PROJECT_SOURCE_DIR}/include/nexuswasm/guest/InlineWasm.h"
+            VERBATIM)
+        add_custom_target(nexuswasm_inline_guest_${_lang} DEPENDS "${_wasm}")
+        add_dependencies(nexuswasm_inline_wasm_tests nexuswasm_inline_guest_${_lang})
+        add_test(NAME nexuswasm.inline_wasm_${_lang}
+            COMMAND nexuswasm_inline_wasm_tests "${_wasm}")
+        set_tests_properties(nexuswasm.inline_wasm_${_lang} PROPERTIES TIMEOUT 30)
+    endforeach()
+endif()

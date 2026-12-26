@@ -12,6 +12,7 @@
 #include <nexuswasm/AsyncInstantiation.hpp>
 #include <nexuswasm/Export.hpp>
 #include <nexuswasm/Instance.hpp>
+#include <nexuswasm/InlineWasm.hpp>
 #include <nexuswasm/Module.hpp>
 #include <nexuswasm/Result.hpp>
 #include <nexuswasm/Service.hpp>
@@ -55,6 +56,18 @@ namespace nexus
             const AsyncHostFunctionSignature& signature,
             AsyncHostFunction                 function
         );
+
+        // The resolver is absent until the Host explicitly enables it.
+        [[nodiscard]]
+        Result<void> EnableInlineWasm(InlineWasmLimits limits = {});
+
+        // Allow one exact scalar signature/body in this Domain, with only
+        // explicitly bound memories. Definitions are immutable.
+        [[nodiscard]]
+        Result<void> DefineInlineWasm(InlineWasmDefinition definition);
+
+        [[nodiscard]]
+        Result<InlineWasmStatistics> GetInlineWasmStatistics() const;
 
     private:
         std::shared_ptr<detail::ExecutionDomainState> m_pState;

@@ -95,6 +95,8 @@ add_library(
     src/interop/InteropRouter.cpp
     src/interop/ProgramInterop.cpp
 
+    src/inline/InlineWasm.cpp
+
     src/service/Service.cpp
     src/service/ServiceAccess.cpp
     src/service/OutputService.cpp
@@ -217,6 +219,8 @@ target_sources(
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Program.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/ProgramInterop.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/ExecutionDomain.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/InlineWasm.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/guest/InlineWasm.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Module.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/Instance.hpp"
 
