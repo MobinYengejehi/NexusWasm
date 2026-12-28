@@ -21,12 +21,21 @@ namespace nexus::detail
         Success = 0,
         TooBig = 1,
         BadFile = 8,
+        Exists = 20,
         Fault = 21,
+        FileTooBig = 22,
         Invalid = 28,
         Io = 29,
+        IsDirectory = 31,
+        TooManyFiles = 33,
+        NotFound = 44,
+        NoSpace = 51,
+        NotDirectory = 54,
+        NotEmpty = 55,
         NotSupported = 58,
         Overflow = 61,
         Pipe = 70,
+        CrossDevice = 75,
         NotCapable = 76
     };
 
@@ -72,6 +81,28 @@ namespace nexus::detail
         }
 
         // The entire destination is checked before modifying any guest bytes.
+        [[nodiscard]]
+        bool ReadString(
+            const std::uint32_t offset,
+            const std::uint32_t length,
+            std::string&        value
+        ) const
+        {
+            if (!Contains(offset, length))
+            {
+                return false;
+            }
+
+            value.clear();
+
+            if (length != 0)
+            {
+                value.assign(reinterpret_cast<const char*>(m_pData + offset), length);
+            }
+
+            return true;
+        }
+
         [[nodiscard]]
         bool WriteU32(const std::uint64_t offset, const std::uint32_t value) const noexcept
         {

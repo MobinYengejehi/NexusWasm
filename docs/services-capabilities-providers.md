@@ -4,8 +4,9 @@ Phase 09 introduced the host-side service foundation. The maintainer accepted
 Debug Static and Debug Shared builds and all seven regression suites. Phase 10
 registers StandardInputService, OutputService, ArgumentsService,
 EnvironmentService, ClockService, and RandomService for a restricted WASI
-Preview 1 frontend. Filesystem,
-network, polling, GPU, audio, and physical-device input services remain deferred.
+Preview 1 frontend. Phase 13 adds explicit FileSystemService mounts and a
+governed memory VFS. Network, polling, GPU, audio, and physical-device input
+services remain deferred.
 
 ## StandardInputService
 
@@ -182,10 +183,11 @@ changes no counters. Once reserved, the attempt is charged even if provider
 validation fails, it returns an error, or it throws. Provider exceptions become
 `ServiceProviderFailed`; structured provider errors are preserved.
 
-This phase counts calls, not elapsed time, memory, sockets, GPU resources or
-refundable reservations. Those service-specific accounts and resource
-governance arrive in later phases. General payload admission, output limits,
-rate limits and revocation also remain future work.
+Service call accounting counts calls, not elapsed time, live memory,
+descriptors, sockets or GPU resources. Phase 10.5 provides separate live
+resource reservations and maximum response bytes. Phase 13 uses the live
+reservation API for descriptors. Time-based rate limits and revocation remain
+future work.
 
 ## Hierarchical resource reservations
 
@@ -199,9 +201,10 @@ minimum configured ancestor limit. `GetResourceUsage()` reports the
 root-to-origin account snapshots and remaining capacity.
 
 This is an accounting primitive, not automatic native-resource discovery.
-Future Thread / Network / Audio / Filesystem / GPU services must acquire a
-reservation before allocation and keep it alive until the resource is actually
-released. Service-specific permissions remain separate: for example, a future
+Services must acquire a reservation before allocation and keep it alive until
+the resource is actually released. Phase 13 implements this for virtual
+filesystem descriptors (including preopens). Future Thread / Network / Audio /
+GPU services will follow the same model. Service-specific permissions remain separate: for example, a future
 NetworkService can deny UDP by omitting UDP operations from its allowlist, but
 port, destination, DNS, and private-address rules require a typed
 NetworkPolicy enforced by that service. See

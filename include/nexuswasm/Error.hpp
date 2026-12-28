@@ -97,7 +97,20 @@ namespace nexus
         InlineWasmInvalidDefinition,
         InlineWasmAlreadyEnabled,
         InlineWasmNotEnabled,
-        InlineWasmDuplicateDefinition
+        InlineWasmDuplicateDefinition,
+
+        FileSystemInvalidPath,
+        FileSystemNotFound,
+        FileSystemAlreadyExists,
+        FileSystemNotDirectory,
+        FileSystemIsDirectory,
+        FileSystemNotEmpty,
+        FileSystemNoSpace,
+        FileSystemFileTooLarge,
+        FileSystemBadDescriptor,
+        FileSystemCrossMount,
+        FileSystemNotSupported,
+        FileSystemInvalidConfiguration
     };
 
     class Error final

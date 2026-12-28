@@ -163,12 +163,16 @@ existing Phase 09 root-to-origin accounting chain.
 
 ## Supported Preview 1 imports
 
+Phase 13 extends the Phase 10 command runner with opt-in virtual filesystem
+mounts. See [Filesystem Service + VFS](filesystem.md) for the full import list,
+provider setup, rights, quotas, examples and limitations.
+
 | Import | Status | Backend |
 |---|---|---|
-| `fd_write` | Implemented | OutputService |
-| `fd_fdstat_get` | Implemented | Virtual character-device metadata |
-| `fd_close` | Implemented | Per-command stdin/stdout/stderr state |
-| `fd_seek` | Implemented as `SPIPE` for stdio | No seekable stream |
+| `fd_write` | Implemented | OutputService (1/2), FileSystemService (mounted file) |
+| `fd_fdstat_get` | Implemented | Virtual character-device or mounted descriptor metadata |
+| `fd_close` | Implemented | Per-command stdio state or filesystem descriptor lease |
+| `fd_seek` | Implemented | SPIPE for stdio; seek for authorized mounted files |
 | `args_sizes_get` | Implemented | ArgumentsService |
 | `args_get` | Implemented | ArgumentsService |
 | `environ_sizes_get` | Implemented | EnvironmentService |
@@ -177,13 +181,15 @@ existing Phase 09 root-to-origin accounting chain.
 | `clock_res_get` | Implemented | ClockService |
 | `random_get` | Implemented | RandomService |
 | `proc_exit` | Implemented | Command exit status |
-| `fd_read` | Implemented | StandardInputService; fd 0 only |
-| `fd_prestat_get` / `fd_prestat_dir_name` | `BADF` | No preopened directory |
-| `fd_fdstat_set_flags` / `fd_filestat_get` | Denied (`NOTCAPABLE`) | No mutable/file descriptor metadata |
+| `fd_read` | Implemented | StandardInputService (0), FileSystemService (mounted file) |
+| `fd_prestat_get` / `fd_prestat_dir_name` | Implemented | Explicit preopens; BADF when no descriptor exists |
+| `fd_fdstat_set_flags` / `fd_filestat_get` | Implemented for mounted files/directories | Stdio remains denied |
 
-Any other import is unresolved and instantiation fails. This is not a claim of
-full WASI Preview 1 conformance. In particular, filesystem/path calls,
-sockets, polling, process signals, and `sched_yield` are not implemented.
+Phase 13 also binds the filesystem imports listed in [the VFS coverage
+table](filesystem.md#preview-1-import-coverage), including explicit NOTSUP
+stubs for unsupported filesystem features. Other unknown imports are unresolved
+and instantiation fails. This is not full WASI Preview 1 conformance: sockets,
+polling, process signals, and `sched_yield` remain unimplemented.
 
 ## Service contracts
 

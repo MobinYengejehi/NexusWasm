@@ -138,3 +138,20 @@ For future M:N threading, executor affinity, dependency diagnostics and
 in-process failure containment, see [Concurrency Safety](concurrency-safety.md)
 and [Host Executors](host-executors.md). Production interruption and true
 shared-memory safety remain gated on their respective phases.
+
+## Phase 13 filesystem boundary
+
+Commands receive only explicitly mounted virtual directories. Each filesystem
+operation is dispatched through the command Instance's ServiceScope, then
+checked against virtual descriptor rights and mount authority. Guest pointers
+are validated and converted to owned data at the Preview 1 adapter. Virtual
+descriptor leases are acquired before opening a file and released on close,
+failed open or command teardown, including traps. The built-in memory provider
+rejects parent traversal, absolute paths and ambiguous portable path syntax,
+has no symlinks, and bounds logical bytes, nodes, file size and tree depth.
+
+The provider interface is for trusted Host code; a native or engine VFS must
+itself enforce directory-handle containment and safe concurrency. No native
+directory backend is built in yet. Native path-prefix checks alone cannot
+protect against symlink/reparse or TOCTOU escapes. For details and limitations,
+see [Filesystem Service + VFS](filesystem.md).

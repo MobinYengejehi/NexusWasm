@@ -663,3 +663,33 @@ if(NEXUSWASM_WASI_SDK_ROOT)
         set_tests_properties(nexuswasm.inline_wasm_${_lang} PROPERTIES TIMEOUT 30)
     endforeach()
 endif()
+
+# Phase 13: portable memory VFS, governed Preview 1 calls and real libc/C++.
+add_executable(nexuswasm_filesystem_tests FileSystemTests.cpp TestWat.cpp)
+target_compile_definitions(nexuswasm_filesystem_tests PRIVATE
+    NEXUSWASM_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/filesystem")
+target_link_libraries(nexuswasm_filesystem_tests PRIVATE
+    NexusWasm::NexusWasm NexusWasm::Wasmtime Threads::Threads)
+target_compile_features(nexuswasm_filesystem_tests PRIVATE cxx_std_17)
+set_target_properties(nexuswasm_filesystem_tests PROPERTIES
+    CXX_EXTENSIONS OFF RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+nexuswasm_enable_warnings(nexuswasm_filesystem_tests)
+add_test(NAME nexuswasm.filesystem COMMAND nexuswasm_filesystem_tests)
+set_tests_properties(nexuswasm.filesystem PROPERTIES TIMEOUT 30)
+
+if(NEXUSWASM_WASI_SDK_ROOT)
+    set(_source "${PROJECT_SOURCE_DIR}/examples/filesystem/guest/filesystem.cpp")
+    set(_wasm "${CMAKE_CURRENT_BINARY_DIR}/wasi/filesystem.wasm")
+    add_custom_command(OUTPUT "${_wasm}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/wasi"
+        COMMAND "${NEXUSWASM_WASI_CLANGXX}" --target=wasm32-wasip1
+            "--sysroot=${_wasi_sysroot}" -std=c++17 -O2
+            -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false -Wl,--export-memory
+            "${_source}" -lunwind -o "${_wasm}"
+        DEPENDS "${_source}"
+        VERBATIM)
+    add_custom_target(nexuswasm_filesystem_guest DEPENDS "${_wasm}")
+    add_dependencies(nexuswasm_filesystem_tests nexuswasm_filesystem_guest)
+    add_test(NAME nexuswasm.filesystem_cpp COMMAND nexuswasm_filesystem_tests "${_wasm}")
+    set_tests_properties(nexuswasm.filesystem_cpp PROPERTIES TIMEOUT 30)
+endif()

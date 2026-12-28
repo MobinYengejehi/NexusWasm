@@ -205,7 +205,7 @@ one result. This baseline does not provide automatic language object transfer,
 general nested scheduling or immediate revocation. See
 [Cross-Program Interoperability](docs/cross-program-interoperability.md).
 
-### 🚧 12 — NEXUS_WASM
+### ✅ 12 — NEXUS_WASM (baseline)
 
 Implement a low-level inline-WebAssembly escape hatch for C/C++ guests.
 
@@ -224,8 +224,9 @@ Implement a low-level inline-WebAssembly escape hatch for C/C++ guests.
 - **12-E — Acceptance:** all 16 Linux Debug static, Debug shared and
   Debug static UBSan tests pass with WASI SDK 34 (including real C/C++
   guests). Cache/hot-path verification, memory isolation and bounds,
-  Module Graph, quotas and lifecycle are covered. Maintainer Windows
-  target acceptance pending.
+  Module Graph, quotas and lifecycle are covered. The maintainer subsequently
+  implemented, reviewed and pushed the Phase 12 baseline. The Windows
+  shared/UBSan results were not independently verified.
 - **12-F — Follow-on:** native-async cold resolution (the current resolver
   rejects calls under native async execution), custom WASI runner integration,
   per-Instance resolver authorization, optional vetted guest-driven dynamic
@@ -238,9 +239,31 @@ See [NEXUS_WASM](docs/nexus-wasm-inline.md).
 
 ## Host services
 
-### ⏳ 13 — Filesystem Service + VFS
+### 🚧 13 — Filesystem Service + VFS
 
 Support WASI filesystem frontends with replaceable providers and virtual mounts.
+
+- **13-A — Service and mount model:** implemented, opt-in versioned filesystem
+  service and explicit command-local mounts over a trusted C++ backend interface.
+- **13-B — Preview 1 filesystem baseline:** implemented, preopens, files and
+  directories, open/close, scatter/gather and positional I/O, seek/tell,
+  stat/resize/sync, listing, mkdir/unlink/rmdir/rename and descriptor rights.
+- **13-C — Resource governance & isolation:** implemented, inherited service
+  policies and call/byte budgets, coarse mount authority, monotonic descriptor
+  rights, hierarchical live descriptor leases, bounded safe paths and no
+  cross-mount rename. No ambient host filesystem or raw OS handles.
+- **13-D — Built-in memory VFS:** implemented, stable node identities,
+  unlink/rename lifecycle, atomic append, zero-filled growth, file/storage/node
+  quotas and bounded tree depth. Custom engine VFS providers can implement the
+  same trusted interface.
+- **13-E — Acceptance:** provider, WAT and real WASI SDK C++ guest tests;
+  maintainer Windows acceptance pending.
+- **13-F — Follow-on:** secure native-directory provider (handle-relative
+  containment, symlink/reparse and TOCTOU policy), higher Preview 1 coverage,
+  stable directory snapshots if needed, native-async filesystem I/O and
+  scheduler integration. WASI 0.2/0.3 remain independent compatibility phases.
+
+See [Filesystem Service + VFS](docs/filesystem.md).
 
 ### ⏳ 14 — Network Service + Poll Service
 

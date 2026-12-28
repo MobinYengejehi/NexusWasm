@@ -3,6 +3,7 @@
 #include <nexuswasm/WasiServices.hpp>
 
 #include <cstring>
+#include <exception>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "wasi/WasiMemory.hpp"
+#include "wasi/WasiFileSystem.hpp"
 #include "wasmtime/WasmtimeError.hpp"
 #include "wasmtime/WasmtimeState.hpp"
 
@@ -24,6 +26,8 @@ namespace nexus::detail
         {
             ServiceScope                 services;
             std::optional<std::uint32_t> exitCode;
+
+            std::shared_ptr<FileSystemSession> filesystem;
 
             bool stdinOpen = true;
             bool stdoutOpen = true;
@@ -263,6 +267,92 @@ namespace nexus::detail
             return values;
         }
 
+        WasiErrno CallFileSystem(
+            CommandState&         state,
+            wasmtime_caller_t*    caller,
+            WasiFsCall            call,
+            const wasmtime_val_t* args
+        )
+        {
+            // No memory is required for operations without pointer arguments.
+            ExternGuard memory;
+
+            if (
+                call == WasiFsCall::Close || call == WasiFsCall::SetRights ||
+                call == WasiFsCall::SetFlags || call == WasiFsCall::Resize ||
+                call == WasiFsCall::Sync || call == WasiFsCall::Datasync ||
+                call == WasiFsCall::Unsupported
+            )
+            {
+                return InvokeFileSystem(*state.filesystem, call, WasiMemory{ nullptr, 0 }, args);
+            }
+
+            const auto view = GetMemory(caller, memory);
+            if (!view)
+            {
+                return WasiErrno::Fault;
+            }
+
+            return InvokeFileSystem(*state.filesystem, call, *view, args);
+        }
+
+        template<WasiFsCall call>
+        wasm_trap_t* InvokeFs(
+            void*                 environment,
+            wasmtime_caller_t*    caller,
+            const wasmtime_val_t* args,
+            std::size_t           argumentCount,
+            wasmtime_val_t*       results,
+            std::size_t           resultCount
+        ) noexcept
+        {
+            constexpr std::size_t expected = (
+                call == WasiFsCall::Open ? 9 :
+                call == WasiFsCall::Rename ? 6 :
+                (
+                    call == WasiFsCall::Pread || call == WasiFsCall::Pwrite ||
+                    call == WasiFsCall::PathStat || call == WasiFsCall::Readdir
+                ) ? 5 :
+                (
+                    call == WasiFsCall::Read || call == WasiFsCall::Write ||
+                    call == WasiFsCall::Seek
+                ) ? 4 :
+                (
+                    call == WasiFsCall::PrestatName || call == WasiFsCall::SetRights ||
+                    call == WasiFsCall::Mkdir || call == WasiFsCall::Unlink ||
+                    call == WasiFsCall::Rmdir
+                ) ? 3 :
+                (
+                    call == WasiFsCall::Prestat || call == WasiFsCall::Fdstat ||
+                    call == WasiFsCall::SetFlags || call == WasiFsCall::Tell ||
+                    call == WasiFsCall::Stat || call == WasiFsCall::Resize
+                ) ? 2 :
+                1
+            );
+
+            if (resultCount != 1 || (call != WasiFsCall::Unsupported && argumentCount != expected))
+            {
+                constexpr char message[] = "Invalid WASI filesystem callback signature";
+                return wasmtime_trap_new(message, sizeof(message) - 1);
+            }
+
+            WasiErrno status = WasiErrno::Io;
+
+            try
+            {
+                status = CallFileSystem(*static_cast<CommandState*>(environment), caller, call, args);
+            }
+            catch (...)
+            {
+                status = WasiErrno::Io;
+            }
+
+            results[0].kind = WASMTIME_I32;
+            results[0].of.i32 = static_cast<std::int32_t>(status);
+
+            return nullptr;
+        }
+
         enum class Operation
         {
             Write,
@@ -277,8 +367,6 @@ namespace nexus::detail
             ClockTime,
             ClockResolution,
             Random,
-            Denied,
-            BadFile,
             Exit
         };
 
@@ -308,8 +396,7 @@ namespace nexus::detail
             );
             constexpr std::size_t expectedResults = operation == Operation::Exit ? 0 : 1;
 
-            const bool ignoredArguments = operation == Operation::Denied || operation == Operation::BadFile;
-            if ((!ignoredArguments && argumentCount != expectedArguments) || resultCount != expectedResults)
+            if (argumentCount != expectedArguments || resultCount != expectedResults)
             {
                 constexpr char message[] = "Invalid WASI host callback signature";
                 return wasmtime_trap_new(message, sizeof(message) - 1);
@@ -334,15 +421,27 @@ namespace nexus::detail
                 {
                     if constexpr (operation == Operation::Write)
                     {
-                        status = WriteOutput(state, caller, arg(0), arg(1), arg(2), arg(3));
+                        status = (
+                            arg(0) >= 3 ?
+                            CallFileSystem(state, caller, WasiFsCall::Write, args) :
+                            WriteOutput(state, caller, arg(0), arg(1), arg(2), arg(3))
+                        );
                     }
                     else if constexpr (operation == Operation::Read)
                     {
-                        status = ReadInput(state, caller, arg(0), arg(1), arg(2), arg(3));
+                        status = (
+                            arg(0) >= 3 ?
+                            CallFileSystem(state, caller, WasiFsCall::Read, args) :
+                            ReadInput(state, caller, arg(0), arg(1), arg(2), arg(3))
+                        );
                     }
                     else if constexpr (operation == Operation::Fdstat)
                     {
-                        if (!state.IsOpen(arg(0)))
+                        if (arg(0) >= 3)
+                        {
+                            status = CallFileSystem(state, caller, WasiFsCall::Fdstat, args);
+                        }
+                        else if (!state.IsOpen(arg(0)))
                         {
                             status = WasiErrno::BadFile;
                         }
@@ -355,7 +454,11 @@ namespace nexus::detail
                     }
                     else if constexpr (operation == Operation::Close)
                     {
-                        if (!state.IsOpen(arg(0)))
+                        if (arg(0) >= 3)
+                        {
+                            status = CallFileSystem(state, caller, WasiFsCall::Close, args);
+                        }
+                        else if (!state.IsOpen(arg(0)))
                         {
                             status = WasiErrno::BadFile;
                         }
@@ -379,7 +482,11 @@ namespace nexus::detail
                     }
                     else if constexpr (operation == Operation::Seek)
                     {
-                        status = state.IsOpen(arg(0)) ? WasiErrno::Pipe : WasiErrno::BadFile;
+                        status = (
+                            arg(0) >= 3 ?
+                            CallFileSystem(state, caller, WasiFsCall::Seek, args) :
+                            (state.IsOpen(arg(0)) ? WasiErrno::Pipe : WasiErrno::BadFile)
+                        );
                     }
                     else if constexpr (operation == Operation::ArgumentsSizes)
                     {
@@ -490,14 +597,6 @@ namespace nexus::detail
                             );
                         }
                     }
-                    else if constexpr (operation == Operation::Denied)
-                    {
-                        status = WasiErrno::NotCapable;
-                    }
-                    else if constexpr (operation == Operation::BadFile)
-                    {
-                        status = WasiErrno::BadFile;
-                    }
                 }
                 catch (...)
                 {
@@ -602,10 +701,32 @@ namespace nexus::detail
                 { "clock_res_get", { WASM_I32, WASM_I32 }, true, &Invoke<Operation::ClockResolution> },
                 { "random_get", { WASM_I32, WASM_I32 }, true, &Invoke<Operation::Random> },
                 { "fd_read", { WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, true, &Invoke<Operation::Read> },
-                { "fd_prestat_get", { WASM_I32, WASM_I32 }, true, &Invoke<Operation::BadFile> },
-                { "fd_prestat_dir_name", { WASM_I32, WASM_I32, WASM_I32 }, true, &Invoke<Operation::BadFile> },
-                { "fd_fdstat_set_flags", { WASM_I32, WASM_I32 }, true, &Invoke<Operation::Denied> },
-                { "fd_filestat_get", { WASM_I32, WASM_I32 }, true, &Invoke<Operation::Denied> },
+                { "fd_prestat_get", { WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Prestat> },
+                { "fd_prestat_dir_name", { WASM_I32, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::PrestatName> },
+                { "fd_fdstat_set_flags", { WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::SetFlags> },
+                { "fd_filestat_get", { WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Stat> },
+                { "path_open", { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I64, WASM_I64, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Open> },
+                { "fd_fdstat_set_rights", { WASM_I32, WASM_I64, WASM_I64 }, true, &InvokeFs<WasiFsCall::SetRights> },
+                { "fd_pread", { WASM_I32, WASM_I32, WASM_I32, WASM_I64, WASM_I32 }, true, &InvokeFs<WasiFsCall::Pread> },
+                { "fd_pwrite", { WASM_I32, WASM_I32, WASM_I32, WASM_I64, WASM_I32 }, true, &InvokeFs<WasiFsCall::Pwrite> },
+                { "fd_tell", { WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Tell> },
+                { "path_filestat_get", { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::PathStat> },
+                { "fd_filestat_set_size", { WASM_I32, WASM_I64 }, true, &InvokeFs<WasiFsCall::Resize> },
+                { "fd_sync", { WASM_I32 }, true, &InvokeFs<WasiFsCall::Sync> },
+                { "fd_datasync", { WASM_I32 }, true, &InvokeFs<WasiFsCall::Datasync> },
+                { "fd_readdir", { WASM_I32, WASM_I32, WASM_I32, WASM_I64, WASM_I32 }, true, &InvokeFs<WasiFsCall::Readdir> },
+                { "path_create_directory", { WASM_I32, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Mkdir> },
+                { "path_unlink_file", { WASM_I32, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Unlink> },
+                { "path_remove_directory", { WASM_I32, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Rmdir> },
+                { "path_rename", { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Rename> },
+                { "fd_advise", { WASM_I32, WASM_I64, WASM_I64, WASM_I32 }, true, &InvokeFs<WasiFsCall::Unsupported> },
+                { "fd_allocate", { WASM_I32, WASM_I64, WASM_I64 }, true, &InvokeFs<WasiFsCall::Unsupported> },
+                { "fd_filestat_set_times", { WASM_I32, WASM_I64, WASM_I64, WASM_I32 }, true, &InvokeFs<WasiFsCall::Unsupported> },
+                { "path_filestat_set_times", { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I64, WASM_I64, WASM_I32 }, true, &InvokeFs<WasiFsCall::Unsupported> },
+                { "path_link", { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Unsupported> },
+                { "path_symlink", { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Unsupported> },
+                { "path_readlink", { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Unsupported> },
+                { "fd_renumber", { WASM_I32, WASM_I32 }, true, &InvokeFs<WasiFsCall::Unsupported> },
                 { "proc_exit", { WASM_I32 }, false, &Invoke<Operation::Exit> }
             };
 
@@ -686,7 +807,8 @@ namespace nexus::detail
         Result<std::uint32_t> RunCommand(
             const std::shared_ptr<EngineState>& engine,
             const std::shared_ptr<ModuleState>& module,
-            ServiceScope                        services
+            ServiceScope                        services,
+            const WasiCommandOptions&           options
         )
         {
             auto validation = ValidateCommand(module->metadata);
@@ -696,7 +818,13 @@ namespace nexus::detail
             }
 
             // State must outlive the private Store and Linker callbacks.
-            CommandState state{ std::move(services), std::nullopt, true, true, true };
+            auto filesystem = FileSystemSession::Create(services, options);
+            if (!filesystem)
+            {
+                return filesystem.GetError();
+            }
+
+            CommandState state{ std::move(services), std::nullopt, std::move(filesystem).Value(), true, true, true };
             StorePtr     store{ wasmtime_store_new(engine->engine.get(), nullptr, nullptr) };
             LinkerPtr    linker{ wasmtime_linker_new(engine->engine.get()) };
             if (!store || !linker)
@@ -794,6 +922,11 @@ namespace nexus
 {
     Result<std::uint32_t> ExecutionDomain::RunWasiCommand(const Module& module)
     {
+        return RunWasiCommand(module, {});
+    }
+
+    Result<std::uint32_t> ExecutionDomain::RunWasiCommand(const Module& module, const WasiCommandOptions& options)
+    {
         const auto domain = m_pState;
         const auto compiled = module.m_pState;
         if (!domain || !compiled)
@@ -828,6 +961,23 @@ namespace nexus
             return services.GetError();
         }
 
-        return detail::RunCommand(domain->engine, compiled, std::move(services).Value());
+        try
+        {
+            return detail::RunCommand(domain->engine, compiled, std::move(services).Value(), options);
+        }
+        catch (const std::exception& exception)
+        {
+            return Error{
+                ErrorCode::ServiceProviderFailed,
+                exception.what()
+            };
+        }
+        catch (...)
+        {
+            return Error{
+                ErrorCode::ServiceProviderFailed,
+                "WASI command setup failed."
+            };
+        }
     }
 }

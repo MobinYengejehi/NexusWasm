@@ -12,6 +12,7 @@
 #include <nexuswasm/AsyncInstantiation.hpp>
 #include <nexuswasm/Export.hpp>
 #include <nexuswasm/Instance.hpp>
+#include <nexuswasm/FileSystemService.hpp>
 #include <nexuswasm/InlineWasm.hpp>
 #include <nexuswasm/Module.hpp>
 #include <nexuswasm/Result.hpp>
@@ -45,6 +46,9 @@ namespace nexus
         // Run a Preview 1 command in a fresh, isolated Store.
         [[nodiscard]]
         Result<std::uint32_t> RunWasiCommand(const Module& module);
+
+        [[nodiscard]]
+        Result<std::uint32_t> RunWasiCommand(const Module& module, const WasiCommandOptions& options);
 
         [[nodiscard]]
         Result<AsyncInstantiation> InstantiateAsync(const Module& module);

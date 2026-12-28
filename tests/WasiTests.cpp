@@ -327,7 +327,7 @@ namespace
         auto trapped = program.MainDomain().RunWasiCommand(trap);
         Require(!trapped, "Genuine trap reported as exit");
         auto unknown = CompileFixture(runtime, "unknown_import.wat");
-        Require(!program.MainDomain().RunWasiCommand(unknown), "Unexpected filesystem import linked");
+        Require(!program.MainDomain().RunWasiCommand(unknown), "Unexpected unknown import linked");
         auto wrong = CompileFixture(runtime, "wrong_signature.wat");
         auto wrongResult = program.MainDomain().RunWasiCommand(wrong);
         Require(!wrongResult && wrongResult.GetError().Code() == nexus::ErrorCode::SignatureMismatch, "Invalid command entrypoint");

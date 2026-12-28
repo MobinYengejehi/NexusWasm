@@ -48,17 +48,18 @@ Resource names are stable semantic identifiers, for example:
 nexus.thread.concurrent
 nexus.thread.stack_bytes
 nexus.network.sockets
-nexus.filesystem.open_files
+nexus.filesystem.descriptors
 nexus.audio.streams
 nexus.gpu.buffers
 ```
 
-These are conventions for future services, not resources automatically created
-or tracked by the runtime. A Thread, Network, Audio, Filesystem, or GPU service
-must reserve its corresponding resource before allocating the native/guest
-resource and retain the lease until that resource is actually released. The
-current phase provides the accounting primitive and tests; it does not yet
-implement those future services or automatically detect allocations.
+These are semantic resource names, not resources automatically detected by
+the runtime. A service must reserve its corresponding resource before
+allocating the native/Guest resource and retain the lease until that resource
+is actually released. Phase 13 implements `nexus.filesystem.descriptors`
+(one unit per live virtual file/directory descriptor, including preopens and
+excluding stdio), exposed via `FileSystemService::Descriptors()`. Other
+example service resources remain planned.
 
 ## Scope hierarchy
 
@@ -125,7 +126,7 @@ The generic live-resource accounting foundation does not yet implement:
 - automatic WebAssembly memory/table/stack accounting
 - scheduler and execution-lane admission
 - pending asynchronous-operation limits
-- service-specific Network / Filesystem / GPU / Audio / Thread policies
+- service-specific Network / GPU / Audio / Thread policies
 
 Those are later service and execution-governance increments. They must use the
 same hierarchical accounting semantics rather than inventing unrelated quota
@@ -140,3 +141,14 @@ Runtime; quotas can reject admission before cumulative caller/receiver budgets
 are charged. The four leases roll back on failed admission and release on
 completion, cancellation or operation destruction. See
 [Cross-Program Interoperability](cross-program-interoperability.md).
+
+## Phase 13 filesystem
+
+Every virtual file/directory descriptor reserves one live unit at the command's
+Instance scope, aggregating across its Program, Realm and Runtime. The command
+also enforces `WasiCommandOptions::maxFileDescriptors`. A successful close
+releases capacity immediately; failure to open rolls back; command teardown
+releases remaining descriptors on exit or trap. Storage itself may persist
+across commands through a shared provider, so its logical bytes and live-node
+limits belong to the provider, not to the descriptor counter. Mount rights and
+descriptor rights also apply. See [Filesystem Service + VFS](filesystem.md).

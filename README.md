@@ -28,7 +28,7 @@ NexusWasm is designed so that applications, game engines, plugin systems, server
 
 ## Project status
 
-Current milestone: **Phase 12 active — NEXUS_WASM inline WebAssembly baseline**. Phase 11 is accepted by the maintainer after local implementation and passing tests. Phase 12 implements Host-authorized lazy inline Wasm resolution, Engine and Store caches, guest function-table insertion, normal indirect calls, and explicit same-Store multi-memory access. Cold resolution in async-required Stores and broader dynamic compilation remain follow-on work. Maintainer acceptance of Phase 12 is pending.
+Current milestone: **Phase 13 active — governed Filesystem Service + VFS baseline**. Phase 12's inline Wasm baseline was implemented, reviewed and pushed by the maintainer. Phase 13 adds explicit per-command virtual mounts, a replaceable Host provider interface, a built-in memory filesystem and governed WASI Preview 1 file/directory operations. Native-directory providers with secure OS-relative containment, asynchronous filesystem I/O and fuller WASI conformance remain follow-on work. Maintainer acceptance of Phase 13 is pending.
 
 | Phase / milestone | Status | Area |
 |---|---:|---|
@@ -44,8 +44,8 @@ Current milestone: **Phase 12 active — NEXUS_WASM inline WebAssembly baseline*
 | 10 | ✅ | Standard C++ Guest Toolchain + WASI Preview 1 Frontends (maintainer-reported Debug acceptance) |
 | 10.5 | ✅ | Built-in Default Providers + Advanced Capability / Resource Governance |
 | 11 | ✅ | Cross-Program Interoperability (scalar baseline; maintainer accepted) |
-| 12 | 🚧 | `NEXUS_WASM` inline WebAssembly (baseline implemented; acceptance pending) |
-| 13 | ⏳ | Filesystem Service + VFS |
+| 12 | ✅ | `NEXUS_WASM` inline WebAssembly (baseline; maintainer reviewed and pushed) |
+| 13 | 🚧 | Filesystem Service + VFS (memory provider + governed Preview 1 baseline; acceptance pending) |
 | 14 | ⏳ | Network Service + Poll Service |
 | WASI 0.2 | ⏳ | Preview 2 Component Model frontend (cross-cutting compatibility milestone) |
 | WASI 0.3 | ⏳ | Preview 3 native async Component Model frontend (cross-cutting compatibility milestone) |
@@ -461,11 +461,12 @@ separate semantic services:
 
 The host must explicitly register these services, install providers, and
 configure capabilities/policies. Registration does not grant authority and no
-ambient host resources are inherited. Filesystem, networking, polling,
-process management, and threading remain outside Phase 10. Standard input is
-available only through an explicitly installed provider and granted capability.
-Filesystem and Network are Phases 13 and 14; shared-memory and threading work
-is planned in Phases 15–17.
+ambient host resources are inherited. Standard input is available only through
+an explicitly installed provider and granted capability. Phase 13 extends the
+command runner with an opt-in FileSystemService and virtual mounts (see below).
+Networking, polling, process management and shared-memory threading are still
+outside the implemented command ABI; Network is Phase 14 and shared-memory
+and threading are Phases 15–17.
 
 The optional WASI SDK 34 CMake test compiles an ordinary C++ guest. Set
 `NEXUSWASM_WASI_SDK_ROOT` to the installed SDK root to enable it. See
@@ -688,17 +689,27 @@ See [docs/input.md](docs/input.md).
 
 ---
 
-## Filesystem and networking — planned
+## Filesystem and networking
 
-NexusWasm will keep standard WASI frontends while allowing the host to replace the backend.
-
-Filesystem example:
+Phase 13 adds standard WASI Preview 1 file and directory operations over an
+explicitly configured VFS. Each command has its own virtual descriptors,
+per-mount and per-descriptor rights, and hierarchical live-descriptor limits.
+Host applications can provide storage with `IFileSystemProvider`, or use
+`CreateMemoryFileSystem` for the portable in-memory implementation.
 
 ```text
-Guest /data   → native directory
-Guest /cache  → memory filesystem
-Guest /assets → game-engine VFS
+Guest /data   → built-in memory provider
+Guest /cache  → a separate memory provider
+Guest /assets → custom game-engine VFS (Host supplied)
 ```
+
+Use `FileSystemService::Register`, grant the service's operations, set resource
+limits, and pass `WasiCommandOptions` to `RunWasiCommand`. No mounts are created
+implicitly; the default mount rights are read-only. See the [Host configuration
+example](docs/filesystem.md#host-configuration). A secure built-in native
+directory provider is deferred rather than exposing ambient Host paths.
+
+Networking remains planned for Phase 14.
 
 Network example:
 
