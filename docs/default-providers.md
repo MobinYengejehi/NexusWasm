@@ -6,7 +6,8 @@ permissions and not a requirement for using NexusWasm.
 
 ## Setup
 
-Register the semantic services first, then opt in to defaults:
+Register the standard semantic services first, then opt in to defaults. The
+filesystem default additionally registers its own v1 contract/frontend:
 
 ```cpp
 #include <nexuswasm/DefaultProviders.hpp>
@@ -57,10 +58,17 @@ override the Runtime default through the existing nearest-provider precedence.
 | Environment | Returns the explicitly supplied `DefaultProviderOptions::environment`; empty by default. |
 | Clock | Supports realtime, monotonic, and process CPU clocks where the C runtime exposes them. Thread CPU time is not provided by the portable default. |
 | Random | Uses `std::random_device` to produce bytes. The C++ standard does not guarantee that every implementation is backed by a cryptographically secure source. |
+| FileSystem (13.5) | Bounded memory provider mounted at `/` at Runtime scope. Default 16 MiB storage / 4 MiB per file / 4096 nodes. No disk access and no implicit grant. |
 
 No host command line or process environment is inherited automatically. This
 avoids leaking ambient host configuration into a guest. Supply only the values
 the guest should see.
+
+For filesystem defaults, set `options.installFileSystem = false` to opt out or
+customize `options.fileSystemLimits`. Configure a custom Runtime mount table via
+`FileSystemService::Define` or block it via `FileSystemService::Disable` **before**
+installing defaults; either is preserved. The nearest scope mount table is
+selected when running a WASI command; see [Native FileSystem](native-filesystem.md).
 
 ## Stream injection
 

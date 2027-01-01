@@ -28,7 +28,7 @@ NexusWasm is designed so that applications, game engines, plugin systems, server
 
 ## Project status
 
-Current milestone: **Phase 13 active — governed Filesystem Service + VFS baseline**. Phase 12's inline Wasm baseline was implemented, reviewed and pushed by the maintainer. Phase 13 adds explicit per-command virtual mounts, a replaceable Host provider interface, a built-in memory filesystem and governed WASI Preview 1 file/directory operations. Native-directory providers with secure OS-relative containment, asynchronous filesystem I/O and fuller WASI conformance remain follow-on work. Maintainer acceptance of Phase 13 is pending.
+Current milestone: **Phase 13.5 active — Native FileSystem, hierarchical mounts and extensible path authorization**. The Phase 13 VFS baseline has been reviewed, applied and pushed by the maintainer. Phase 13.5 adds Windows/Linux native directory backends, inherited Runtime/Realm/Program/command Instance configuration, a bounded opt-in Runtime memory default, and custom virtual path routing/ACL hooks. Windows runtime acceptance is pending. Networking/polling is next (Phase 14).
 
 | Phase / milestone | Status | Area |
 |---|---:|---|
@@ -45,7 +45,8 @@ Current milestone: **Phase 13 active — governed Filesystem Service + VFS basel
 | 10.5 | ✅ | Built-in Default Providers + Advanced Capability / Resource Governance |
 | 11 | ✅ | Cross-Program Interoperability (scalar baseline; maintainer accepted) |
 | 12 | ✅ | `NEXUS_WASM` inline WebAssembly (baseline; maintainer reviewed and pushed) |
-| 13 | 🚧 | Filesystem Service + VFS (memory provider + governed Preview 1 baseline; acceptance pending) |
+| 13 | ✅ | Filesystem Service + VFS (baseline reviewed and pushed) |
+| 13.5 | 🚧 | Native FileSystem, hierarchical mounts and custom path routing/ACL (Windows acceptance pending) |
 | 14 | ⏳ | Network Service + Poll Service |
 | WASI 0.2 | ⏳ | Preview 2 Component Model frontend (cross-cutting compatibility milestone) |
 | WASI 0.3 | ⏳ | Preview 3 native async Component Model frontend (cross-cutting compatibility milestone) |
@@ -374,10 +375,9 @@ Clock
 Random
 ```
 
-Registration defines semantic contracts and the Preview 1 frontend; it does not install providers or grant capabilities. Phase 10.5 adds an explicit `DefineDefaultProviders()` helper for optional Runtime defaults; it preserves existing Runtime providers and still does not grant capabilities. Future built-in services remain:
+Registration defines semantic contracts and the Preview 1 frontend; it does not install providers or grant capabilities. Phase 10.5 adds an explicit `DefineDefaultProviders()` helper for optional Runtime defaults; it preserves existing Runtime providers and still does not grant capabilities. The governed Filesystem service is provided in Phases 13–13.5. Future built-in services remain:
 
 ```text
-Filesystem
 Network
 Poll
 GPU
@@ -402,7 +402,8 @@ helper, or override the Runtime default at Realm / Program / Instance scope.
 The default helper covers standard input/output/error, explicit host-supplied
 arguments and environment, realtime/monotonic/process CPU clocks, and a
 `std::random_device`-backed random provider. It does not silently inherit the
-host process environment or command line. Standard streams can be redirected
+host process environment or command line. Phase 13.5 adds an opt-in bounded
+Runtime memory filesystem default to the same helper. Standard streams can be redirected
 through non-owning `std::istream` / `std::ostream` pointers whose lifetimes
 remain the Host's responsibility. Hosts requiring a guaranteed cryptographic
 random source should provide their own platform CSPRNG-backed provider.
@@ -410,8 +411,8 @@ random source should provide their own platform CSPRNG-backed provider.
 `ServicePolicy` now also bounds provider response bytes. Generic live-resource
 governance uses `ResourceId`, hierarchical `SetResourceLimit()`, and move-only
 RAII `ReserveResource()` leases. Limits aggregate at every ancestor and the
-most restrictive configured limit wins. Future Thread, Network, Audio,
-Filesystem, and GPU services must hold reservations for the actual resource
+most restrictive configured limit wins. Filesystem already holds live descriptor reservations; future Thread, Network,
+Audio and GPU services must hold reservations for the actual resource
 lifetime; merely configuring a limit does not automatically track allocations.
 
 ```cpp
@@ -691,23 +692,30 @@ See [docs/input.md](docs/input.md).
 
 ## Filesystem and networking
 
-Phase 13 adds standard WASI Preview 1 file and directory operations over an
+Phases 13–13.5 add standard WASI Preview 1 file and directory operations over an
 explicitly configured VFS. Each command has its own virtual descriptors,
 per-mount and per-descriptor rights, and hierarchical live-descriptor limits.
-Host applications can provide storage with `IFileSystemProvider`, or use
-`CreateMemoryFileSystem` for the portable in-memory implementation.
 
 ```text
-Guest /data   → built-in memory provider
-Guest /cache  → a separate memory provider
-Guest /assets → custom game-engine VFS (Host supplied)
+Runtime default     → bounded MemoryFileSystem (/)
+  Realm override    → optional independent mount table
+    Program         → NativeFileSystem(resource directory)
+      Command       → optional explicit mounts, private descriptors
 ```
 
-Use `FileSystemService::Register`, grant the service's operations, set resource
-limits, and pass `WasiCommandOptions` to `RunWasiCommand`. No mounts are created
-implicitly; the default mount rights are read-only. See the [Host configuration
-example](docs/filesystem.md#host-configuration). A secure built-in native
-directory provider is deferred rather than exposing ambient Host paths.
+`DefineDefaultProviders` installs the optional root memory filesystem, not any
+ambient disk access or capability. Define a native provider with
+`NativeFileSystem::Create(absoluteHostDirectory)`; bind it with
+`FileSystemService::Define(programScope, mounts)`. The closest configured scope
+wins; `FileSystemService::Disable` blocks inherited and explicit command mounts
+below that scope. Capabilities still must be granted by the Host.
+
+Mount rights default to read-only. Subclass `NativeFileSystem` to override
+`ResolvePath` and `AuthorizePath` for explicitly authorized aliases, e.g.
+`:accounts/meta.xml`, while keeping the platform storage implementation final.
+See [Filesystem Service + VFS](docs/filesystem.md) and
+[Native FileSystem](docs/native-filesystem.md) for examples and the threat model.
+Native I/O is synchronous in this phase; no claim of full WASI conformance.
 
 Networking remains planned for Phase 14.
 

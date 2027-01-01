@@ -1,3 +1,4 @@
+
 {
   "version": 3,
 
@@ -30,8 +31,37 @@
     },
 
     {
-      "name": "debug",
+      "name": "windows-base",
+      "hidden": true,
       "inherits": "base",
+
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+
+    {
+      "name": "linux-base",
+      "hidden": true,
+      "inherits": "base",
+
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "/usr/bin/gcc",
+        "CMAKE_CXX_COMPILER": "/usr/bin/g++"
+      }
+    },
+
+    {
+      "name": "debug",
+      "inherits": "windows-base",
 
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
@@ -41,7 +71,7 @@
 
     {
       "name": "release",
-      "inherits": "base",
+      "inherits": "windows-base",
 
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
@@ -51,7 +81,7 @@
 
     {
       "name": "debug-shared",
-      "inherits": "base",
+      "inherits": "windows-base",
 
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
@@ -61,7 +91,47 @@
 
     {
       "name": "release-shared",
-      "inherits": "base",
+      "inherits": "windows-base",
+
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_SHARED_LIBS": "ON"
+      }
+    },
+
+    {
+      "name": "linux-debug",
+      "inherits": "linux-base",
+
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_SHARED_LIBS": "OFF"
+      }
+    },
+
+    {
+      "name": "linux-release",
+      "inherits": "linux-base",
+
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_SHARED_LIBS": "OFF"
+      }
+    },
+
+    {
+      "name": "linux-debug-shared",
+      "inherits": "linux-base",
+
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_SHARED_LIBS": "ON"
+      }
+    },
+
+    {
+      "name": "linux-release-shared",
+      "inherits": "linux-base",
 
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
@@ -89,6 +159,26 @@
     {
       "name": "release-shared",
       "configurePreset": "release-shared"
+    },
+
+    {
+      "name": "linux-debug",
+      "configurePreset": "linux-debug"
+    },
+
+    {
+      "name": "linux-release",
+      "configurePreset": "linux-release"
+    },
+
+    {
+      "name": "linux-debug-shared",
+      "configurePreset": "linux-debug-shared"
+    },
+
+    {
+      "name": "linux-release-shared",
+      "configurePreset": "linux-release-shared"
     }
   ],
 
@@ -123,6 +213,42 @@
     {
       "name": "release-shared",
       "configurePreset": "release-shared",
+
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+
+    {
+      "name": "linux-debug",
+      "configurePreset": "linux-debug",
+
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+
+    {
+      "name": "linux-release",
+      "configurePreset": "linux-release",
+
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+
+    {
+      "name": "linux-debug-shared",
+      "configurePreset": "linux-debug-shared",
+
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+
+    {
+      "name": "linux-release-shared",
+      "configurePreset": "linux-release-shared",
 
       "output": {
         "outputOnFailure": true

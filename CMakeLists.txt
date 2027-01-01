@@ -103,6 +103,9 @@ add_library(
     src/service/WasiServices.cpp
     src/filesystem/FileSystemService.cpp
     src/filesystem/MemoryFileSystem.cpp
+    src/filesystem/NativeFileSystem.cpp
+    src/filesystem/NativeFileSystemLinux.cpp
+    src/filesystem/NativeFileSystemWindows.cpp
     src/filesystem/FileSystemSession.cpp
     src/wasi/WasiFileSystem.cpp
     src/service/DefaultProviders.cpp
@@ -214,6 +217,7 @@ target_sources(
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/OutputService.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/WasiServices.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/FileSystemService.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/NativeFileSystem.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/DefaultProviders.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/AsyncCall.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/nexuswasm/AsyncInstantiation.hpp"

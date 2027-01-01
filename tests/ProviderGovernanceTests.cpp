@@ -97,8 +97,8 @@ namespace
         options.environment = { { "APP_MODE", "safe" } };
 
         const auto report = Take(nexus::DefineDefaultProviders(root, std::move(options)));
-        Require(report.entries.size() == 6, "Default provider report omitted a service");
-        Require(report.InstalledCount() == 5, "Incorrect number of default providers installed");
+        Require(report.entries.size() == 7, "Default provider report omitted a service");
+        Require(report.InstalledCount() == 6, "Incorrect number of default providers installed");
         Require(report.PreservedExistingCount() == 1, "Custom output provider was not preserved");
 
         const auto outputEntry = std::find_if(
@@ -177,8 +177,8 @@ namespace
         repeatedOptions.arguments = { "ignored" };
         repeatedOptions.environment = { { "IGNORED", "yes" } };
         const auto repeated = Take(nexus::DefineDefaultProviders(root, std::move(repeatedOptions)));
-        Require(repeated.entries.size() == 6, "Repeated default provider report omitted a service");
-        Require(repeated.InstalledCount() == 0 && repeated.PreservedExistingCount() == 6,
+        Require(repeated.entries.size() == 7, "Repeated default provider report omitted a service");
+        Require(repeated.InstalledCount() == 0 && repeated.PreservedExistingCount() == 7,
             "Default provider installation was not idempotent");
     }
 
@@ -195,6 +195,7 @@ namespace
         options.installEnvironment = false;
         options.installClock = false;
         options.installRandom = false;
+        options.installFileSystem = false;
         options.standardOutput = &output;
         options.standardError = &error;
 
@@ -229,6 +230,7 @@ namespace
         childDisabled.installEnvironment = false;
         childDisabled.installClock = false;
         childDisabled.installRandom = false;
+        childDisabled.installFileSystem = false;
         auto childDisabledInstall = nexus::DefineDefaultProviders(child, std::move(childDisabled));
         Require(!childDisabledInstall && childDisabledInstall.GetError().Code() == nexus::ErrorCode::ServiceConfigurationConflict,
             "An all-disabled default provider configuration bypassed Runtime-scope validation");
@@ -242,6 +244,7 @@ namespace
         disabled.installEnvironment = false;
         disabled.installClock = false;
         disabled.installRandom = false;
+        disabled.installFileSystem = false;
         const auto emptyReport = Take(nexus::DefineDefaultProviders(emptyRoot, std::move(disabled)));
         Require(emptyReport.entries.empty(), "Disabled defaults were unexpectedly installed");
     }

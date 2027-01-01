@@ -229,6 +229,8 @@ namespace nexus
 
     // Copyable host-side handle. Copies share authority and accounting.
     // This is not a guest capability token or a Wasmtime handle.
+    class FileSystemService;
+
     class NEXUSWASM_API ServiceScope final
     {
     public:
@@ -302,6 +304,8 @@ namespace nexus
         Result<ServicePayload> Dispatch(const ServiceRequest& request) const;
 
     private:
+        friend class FileSystemService;
+
         std::shared_ptr<detail::ServiceScopeState> m_pState;
 
         explicit ServiceScope(std::shared_ptr<detail::ServiceScopeState> state) noexcept:

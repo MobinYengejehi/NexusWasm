@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,6 +26,10 @@ namespace nexus
         std::uint64_t      inode = 0;
         std::uint64_t      size = 0;
         std::uint64_t      links = 1;
+        std::uint64_t      device = 0;
+        std::uint64_t      accessTimeNs = 0;
+        std::uint64_t      modificationTimeNs = 0;
+        std::uint64_t      changeTimeNs = 0;
     };
 
     struct FileSystemDirectoryEntry final
@@ -61,6 +66,56 @@ namespace nexus
 
     using FileSystemNodePtr = std::shared_ptr<FileSystemNode>;
 
+    // Coarse mount authority, further restricted by per-descriptor rights
+    // and inherited ServiceScope policy. Defaults to read-only.
+    struct FileSystemMountRights final
+    {
+        bool read = true;
+        bool write = false;
+        bool create = false;
+        bool remove = false;
+        bool rename = false;
+        bool list = true;
+    };
+
+    enum class FileSystemPathOperation : std::uint8_t
+    {
+        Open,
+        Stat,
+        MakeDirectory,
+        Unlink,
+        RemoveDir,
+        RenameSource,
+        RenameTarget
+    };
+
+    class IFileSystemProvider;
+
+    // Host-only context. The Service context exposes the caller's scope and
+    // ancestor identities, and is valid only for the duration of this call.
+    struct FileSystemPathRequest final
+    {
+        const RequestContext&    context;
+        ServiceScopeId           mountScope;
+        FileSystemPathOperation  operation;
+        const FileSystemNodePtr& directory;
+        std::string_view         path;
+        FileSystemOpenOptions    openOptions{};
+        std::uint64_t            requestedRights = 0;
+        std::uint64_t            requestedInheritingRights = 0;
+    };
+
+    // Null provider means the originating provider. A non-null provider is
+    // explicit Host authority to route to that backend's directory handle.
+    // These rights are a ceiling, never a way to increase Guest rights.
+    struct FileSystemRoute final
+    {
+        std::shared_ptr<IFileSystemProvider> provider;
+        FileSystemNodePtr                    directory;
+        std::string                          path;
+        FileSystemMountRights                rights{ true, true, true, true, true, true };
+    };
+
     // A trusted backend. Path arguments are normalized relative to the given
     // directory handle; providers MUST enforce containment and reject links
     // escaping that handle. No OS descriptor is exposed to the Guest.
@@ -68,6 +123,14 @@ namespace nexus
     {
     public:
         virtual ~IFileSystemProvider() = default;
+
+        // Invoked after service and descriptor checks but before strict path
+        // validation. Only the returned relative path reaches storage. A
+        // custom provider may interpret aliases and restrict routed rights.
+        virtual Result<FileSystemRoute> RoutePath(const FileSystemPathRequest& request)
+        {
+            return FileSystemRoute{ {}, request.directory, std::string(request.path) };
+        }
 
         virtual Result<FileSystemNodePtr> Root() = 0;
 
@@ -106,18 +169,6 @@ namespace nexus
         ) = 0;
     };
 
-    // Coarse mount authority, further restricted by per-descriptor rights
-    // and inherited ServiceScope policy. Defaults to read-only.
-    struct FileSystemMountRights final
-    {
-        bool read = true;
-        bool write = false;
-        bool create = false;
-        bool remove = false;
-        bool rename = false;
-        bool list = true;
-    };
-
     struct FileSystemMount final
     {
         std::string                          guestPath;
@@ -129,6 +180,16 @@ namespace nexus
     {
         std::vector<FileSystemMount> mounts;
         std::uint32_t                maxFileDescriptors = 128; // includes preopens, excludes stdio
+        bool                         inheritFileSystem = true; // empty mounts inherit unless false
+    };
+
+    struct FileSystemScopeBinding final
+    {
+        std::vector<FileSystemMount>  mounts;
+        std::optional<ServiceScopeId> owner;
+
+        bool disabled = false;
+        bool discoveryAllowed = false; // capability permits inherited preopen discovery
     };
 
     struct MemoryFileSystemLimits final
@@ -158,8 +219,24 @@ namespace nexus
 
         // Returns the complete v1 allowlist for explicit Host policy setup.
         static std::vector<std::string> Operations();
+
+        // Idempotent for the identical v1 contract; incompatible registrations fail.
         static Result<void>             Register(const ServiceScope& runtime);
         static ResourceId               Descriptors();
+
+        // Immutable configuration at a scope; absent means inherit. A
+        // disabled ancestor is a barrier, including explicit command mounts.
+        static Result<void> Define(const ServiceScope& scope, std::vector<FileSystemMount> mounts);
+        static Result<void> Disable(const ServiceScope& scope);
+
+        static Result<FileSystemScopeBinding> Resolve(const ServiceScope& scope);
+
+        // Runtime-only, preserves existing definition or disabled state.
+        // Registers the v1 service if necessary, never grants capability.
+        static Result<ProviderInstallStatus> DefineDefault(
+            const ServiceScope&    runtime,
+            MemoryFileSystemLimits limits = {}
+        );
     };
 }
 

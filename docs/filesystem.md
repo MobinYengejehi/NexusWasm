@@ -1,4 +1,4 @@
-# Filesystem Service + Virtual Filesystem (Phase 13)
+# Filesystem Service + Virtual Filesystem (Phases 13–13.5)
 
 Phase 13 introduces a portable, governed filesystem baseline for **WASI Preview
 1 commands**. Guest programs use ordinary libc/C++ interfaces; the Host chooses
@@ -21,19 +21,22 @@ Guest std::fstream / fopen / mkdir / stat
             IFileSystemProvider
        /data -> MemoryFileSystem (built in)
        /assets -> custom engine VFS (Host supplied)
+       /       -> NativeFileSystem (explicit disk root)
 ```
 
 The runner uses a fresh private Store and command scope for each
 `ExecutionDomain::RunWasiCommand`. Multiple commands can use the same provider
 object, hence share storage intentionally; their virtual descriptors, cursors,
-rights, flags, and preopen tables are never shared. The existing overload with
-no options provides no filesystem mounts.
+rights, flags, and preopen tables are never shared. The overload with no options inherits the nearest configured scope mount
+table if discovery is authorized. Without configuration or authority it has
+no mounts. See [Native FileSystem](native-filesystem.md) for scope rules.
 
 ## Host configuration
 
-Registration is separate from Phase 10's `RegisterWasiServices` and
-`DefineDefaultProviders`. The latter do not silently mount the Host filesystem
-or grant filesystem authority. Example (assume the Runtime, Program and compiled
+Registration is separate from Phase 10's `RegisterWasiServices`.
+Phase 13.5 extends `DefineDefaultProviders` to register the filesystem contract
+and install a bounded Runtime memory default, unless disabled in options or
+already configured. It never mounts the Host disk or grants filesystem authority. Example (assume the Runtime, Program and compiled
 Module already exist; the usual Phase 10 command services are configured):
 
 ```cpp
@@ -138,7 +141,7 @@ A Guest request needs **all** relevant authority:
    intersects the root grant. The existing ServiceScope governs operations,
    request/response bytes and cumulative dispatched calls. Denial prevents
    backend dispatch.
-2. The command must have an explicit mount. Each mount sets coarse authority
+2. The command must have an explicit or inherited mount. Each mount sets coarse authority
    (read, write, create, remove, rename, list), independently of the policy.
 3. Its directory and file descriptors carry monotonic rights. `path_open`
    validates requested base and inheriting rights against the directory
@@ -227,9 +230,11 @@ a fresh listing; concurrent mutations need not produce stable iteration.
 
 Guest mount names are unique canonical absolute names such as `/data`;
 libc maps absolute application paths to a preopen + relative path.
-The ABI never accepts an absolute relative-to-directory path. Parent
+The storage core never accepts an absolute relative-to-directory path. Parent
 traversal (`..`), drive prefixes/colon, backslashes, embedded NUL and
-invalid/overlong paths are rejected. There are no symbolic/hard links.
+invalid/overlong paths are rejected. A trusted pre-validation route hook may
+consume custom alias syntax and return an approved relative path. The built-in
+providers do not expose symbolic/hard links.
 Cross-mount rename returns XDEV even when both mounts refer to the same
 provider. Explicitly sharing a provider intentionally shares its storage.
 
@@ -237,13 +242,13 @@ provider. Explicitly sharing a provider intentionally shares its storage.
 
 | Guest import(s) | Support |
 |---|---|
-| `fd_prestat_get`, `fd_prestat_dir_name` | Explicit preopen discovery |
+| `fd_prestat_get`, `fd_prestat_dir_name` | Explicit or inherited preopen discovery |
 | `path_open`, `fd_close` | Open/create/exclusive/truncate/directory, close |
 | `fd_read`, `fd_write`, `fd_pread`, `fd_pwrite` | Owned scatter/gather I/O; positional operations do not change cursor |
 | `fd_seek`, `fd_tell` | Checked signed seek / independent cursor |
 | `fd_fdstat_get`, `fd_fdstat_set_rights`, `fd_fdstat_set_flags` | File type, monotonic rights, APPEND and NONBLOCK flags |
-| `fd_filestat_get`, `path_filestat_get`, `fd_filestat_set_size` | Type, inode, size, links; synthetic zero timestamps/device |
-| `fd_sync`, `fd_datasync` | Backend sync (memory no-op) |
+| `fd_filestat_get`, `path_filestat_get`, `fd_filestat_set_size` | Type, inode, size, links; native timestamps/device (memory synthetic zero) |
+| `fd_sync`, `fd_datasync` | Backend sync (memory no-op; native OS sync) |
 | `fd_readdir` | Bounded directory data, index-based cookies |
 | `path_create_directory`, `path_remove_directory`, `path_unlink_file`, `path_rename` | Governed modifications |
 
@@ -260,18 +265,16 @@ Preview 1 conformance.
 
 The Phase 13 baseline includes SDK-built C++ fstream/stdio plus POSIX path,
 directory and read-only mount tests and WAT-driven governance/adversarial tests.
-The delivery is intended for maintainer Windows validation.
+The baseline was reviewed, applied and pushed by the maintainer. Phase 13.5
+adds independent tests; Windows execution remains a maintainer acceptance gate.
 
-The built-in provider is intentionally memory-only. **No built-in native
-directory provider is included**: a secure implementation must use
-platform-specific descriptor/handle-relative traversal, reject or safely
-handle symlinks/reparse points, and address rename races/TOCTOU on Windows
-and POSIX. A simple string-prefix check or canonicalize-then-open is not a
-sandbox. Host applications can implement an engine VFS through the provider
-interface in the meantime, with the same containment obligations.
+Phase 13.5 adds built-in Windows/Linux native directory providers, scope-level
+mount configuration and trusted alias/authorization hooks. See the dedicated
+[Native FileSystem documentation](native-filesystem.md) for exact semantics,
+API examples, platform requirements, security assumptions and limits.
 
-Follow-on: native directory provider, more complete Preview 1 semantics
-(timestamps, allocation, link policy, descriptor renumbering, stable directory
-snapshots if required), async I/O/Poll scheduling, and WASI 0.2/0.3 frontends over
-the common service core. The generic provider interface and resource identities
-are independent of Wasmtime headers, Guest linear memory, and OS handles.
+Follow-on: more complete Preview 1 semantics (timestamp setters, allocation,
+link policy, descriptor renumbering, stable directory snapshots if required),
+async I/O/Poll scheduling, and WASI 0.2/0.3 frontends over the common service
+core. The provider interface and resource identities are independent of
+Wasmtime headers, Guest linear memory, and OS handles.

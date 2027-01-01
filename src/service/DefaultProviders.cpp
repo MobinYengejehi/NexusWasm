@@ -342,6 +342,19 @@ namespace nexus
             }
         }
 
+        if (options.installFileSystem)
+        {
+            auto recorded = Record(
+                report,
+                FileSystemService::Id(),
+                FileSystemService::DefineDefault(runtime, options.fileSystemLimits)
+            );
+            if (!recorded)
+            {
+                return recorded.GetError();
+            }
+        }
+
         return report;
     }
 }

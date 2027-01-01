@@ -163,8 +163,8 @@ existing Phase 09 root-to-origin accounting chain.
 
 ## Supported Preview 1 imports
 
-Phase 13 extends the Phase 10 command runner with opt-in virtual filesystem
-mounts. See [Filesystem Service + VFS](filesystem.md) for the full import list,
+Phases 13–13.5 extend the Phase 10 command runner with opt-in virtual filesystem
+mounts, inherited scope bindings and native Windows/Linux providers. See [Filesystem Service + VFS](filesystem.md) for the full import list,
 provider setup, rights, quotas, examples and limitations.
 
 | Import | Status | Backend |

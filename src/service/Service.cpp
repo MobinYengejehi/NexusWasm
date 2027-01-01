@@ -7,6 +7,9 @@
 #include <optional>
 #include <unordered_map>
 #include <utility>
+#include <set>
+
+#include "filesystem/FileSystemPath.hpp"
 
 namespace nexus::detail
 {
@@ -54,6 +57,11 @@ namespace nexus::detail
 
         std::unordered_map<std::string, ScopedServiceState>  services;
         std::unordered_map<std::string, ScopedResourceState> resources;
+
+        // Immutable, separately typed mount configuration. Not the per-command
+        // byte-dispatch provider and not a process-global scope table.
+        std::shared_ptr<const std::vector<FileSystemMount>> filesystem;
+        bool                                                filesystemDisabled = false;
 
         ServiceScopeState(
             std::shared_ptr<ServiceRegistryState> registryState,
@@ -404,6 +412,316 @@ namespace nexus::detail
 
 namespace nexus
 {
+    Result<void> FileSystemService::Register(const ServiceScope& runtime)
+    {
+        if (!runtime.m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        const auto state = runtime.m_pState;
+        if (state->parent || state->identity.kind != ServiceScopeKind::Runtime)
+        {
+            return Error{
+                ErrorCode::ServiceConfigurationConflict,
+                "Filesystem registration is Runtime-only."
+            };
+        }
+
+        const auto id = Id();
+        const auto operations = Operations();
+        const auto frontend = WasiPreview1Frontend();
+
+        std::lock_guard<std::mutex> lock{ state->registry->mutex };
+
+        auto&      services = state->registry->services;
+        const auto found = services.find(id.Name());
+        if (found == services.end())
+        {
+            services.emplace(
+                id.Name(),
+                detail::ServiceRegistration{
+                    { id, Version(), operations },
+                    { frontend }
+                }
+            );
+            return {};
+        }
+
+        // DefineDefaultProviders may already have registered this contract.
+        if (
+            found->second.definition.contractVersion != Version() ||
+            found->second.definition.operations != operations
+        )
+        {
+            return Error{
+                ErrorCode::ServiceContractMismatch,
+                "Filesystem service registration conflicts."
+            };
+        }
+
+        auto& frontends = found->second.frontends;
+        if (std::find(frontends.begin(), frontends.end(), frontend) == frontends.end())
+        {
+            frontends.push_back(frontend);
+        }
+
+        return {};
+    }
+
+    Result<void> FileSystemService::Define(const ServiceScope& scope, std::vector<FileSystemMount> mounts)
+    {
+        if (!scope.m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        if (mounts.empty() || mounts.size() > 64)
+        {
+            return Error{
+                ErrorCode::FileSystemInvalidConfiguration,
+                "Invalid filesystem mount count."
+            };
+        }
+
+        std::set<std::string> paths;
+        for (const auto& mount : mounts)
+        {
+            if (
+                !mount.provider ||
+                !detail::ValidMountPath(mount.guestPath) ||
+                !paths.insert(mount.guestPath).second
+            )
+            {
+                return Error{
+                    ErrorCode::FileSystemInvalidConfiguration,
+                    "Invalid filesystem mount."
+                };
+            }
+        }
+
+        auto owned = std::make_shared<const std::vector<FileSystemMount>>(std::move(mounts));
+
+        const auto state = scope.m_pState;
+
+        const std::lock_guard<std::mutex> lock{ state->registry->mutex };
+        if (state->filesystem || state->filesystemDisabled)
+        {
+            return Error{
+                ErrorCode::ServiceConfigurationConflict,
+                "Filesystem already configured at scope."
+            };
+        }
+
+        state->filesystem = std::move(owned);
+
+        return {};
+    }
+
+    Result<void> FileSystemService::Disable(const ServiceScope& scope)
+    {
+        if (!scope.m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        const auto state = scope.m_pState;
+
+        const std::lock_guard<std::mutex> lock{ state->registry->mutex };
+
+        if (state->filesystem || state->filesystemDisabled)
+        {
+            return Error{
+                ErrorCode::ServiceConfigurationConflict,
+                "Filesystem already configured at scope."
+            };
+        }
+
+        state->filesystemDisabled = true;
+
+        return {};
+    }
+
+    Result<FileSystemScopeBinding> FileSystemService::Resolve(const ServiceScope& scope)
+    {
+        if (!scope.m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        const auto state = scope.m_pState;
+        const auto id = Id().Name();
+
+        FileSystemScopeBinding binding;
+
+        std::shared_ptr<const std::vector<FileSystemMount>> mounts;
+        {
+            const std::lock_guard<std::mutex> lock{ state->registry->mutex };
+
+            binding.discoveryAllowed = true;
+
+            bool rootGranted = false;
+            for (auto current = state; current; current = current->parent)
+            {
+                if (current->filesystemDisabled)
+                {
+                    binding.disabled = true;
+                    binding.discoveryAllowed = false;
+                    binding.owner = current->identity;
+                    return binding;
+                }
+
+                if (!mounts && current->filesystem)
+                {
+                    mounts = current->filesystem;
+                    binding.owner = current->identity;
+                }
+
+                const auto entry = current->services.find(id);
+                if (entry != current->services.end() && entry->second.authority)
+                {
+                    const auto& authority = *entry->second.authority;
+                    const bool  granted = (
+                        authority.capability == Capability::Granted &&
+                        detail::ContainsOperation(authority.policy.operations, "prestat")
+                    );
+
+                    if (!granted)
+                    {
+                        binding.discoveryAllowed = false;
+                    }
+                    if (!current->parent)
+                    {
+                        rootGranted = granted;
+                    }
+                }
+            }
+
+            binding.discoveryAllowed = binding.discoveryAllowed && rootGranted;
+        }
+
+        // Copy outside the service registry lock; backend lifetime is pinned.
+        if (mounts)
+        {
+            binding.mounts = *mounts;
+        }
+
+        return binding;
+    }
+
+    Result<ProviderInstallStatus> FileSystemService::DefineDefault(
+        const ServiceScope&    runtime,
+        MemoryFileSystemLimits limits
+    )
+    {
+        if (!runtime.m_pState)
+        {
+            return detail::InvalidScope();
+        }
+
+        const auto state = runtime.m_pState;
+        if (state->parent || state->identity.kind != ServiceScopeKind::Runtime)
+        {
+            return Error{
+                ErrorCode::ServiceConfigurationConflict,
+                "Default filesystem is Runtime-only."
+            };
+        }
+
+        const auto id = Id();
+
+        // Validate an existing registration without mutating state. Allocate
+        // the memory backend outside the registry lock; recheck on publish.
+        const auto operations = Operations();
+        const auto frontend = WasiPreview1Frontend();
+
+        auto checkRegistration = [&]() -> Result<void>
+        {
+            const auto found = state->registry->services.find(id.Name());
+            if (
+                found != state->registry->services.end() &&
+                (
+                    found->second.definition.contractVersion != Version() ||
+                    found->second.definition.operations != operations
+                )
+            )
+            {
+                return Error{
+                    ErrorCode::ServiceContractMismatch,
+                    "Filesystem service registration conflicts."
+                };
+            }
+
+            return {};
+        };
+        auto registerIfAbsent = [&]()
+        {
+            auto inserted = state->registry->services.try_emplace(
+                id.Name(),
+                detail::ServiceRegistration{
+                    { id, Version(), operations },
+                    { frontend }
+                }
+            );
+
+            auto& frontends = inserted.first->second.frontends;
+            if (std::find(frontends.begin(), frontends.end(), frontend) == frontends.end())
+            {
+                frontends.push_back(frontend);
+            }
+        };
+
+        {
+            const std::lock_guard<std::mutex> lock{ state->registry->mutex };
+
+            auto checked = checkRegistration();
+            if (!checked)
+            {
+                return checked.GetError();
+            }
+
+            if (state->filesystem || state->filesystemDisabled)
+            {
+                registerIfAbsent();
+                return ProviderInstallStatus::PreservedExisting;
+            }
+        }
+
+        auto memory = CreateMemoryFileSystem(limits);
+        if (!memory)
+        {
+            return memory.GetError();
+        }
+
+        auto mounts = std::make_shared<const std::vector<FileSystemMount>>(
+            std::vector<FileSystemMount>{
+                {
+                    "/",
+                    std::move(memory).Value(),
+                    { true, true, true, true, true, true }
+                }
+            }
+        );
+
+        const std::lock_guard<std::mutex> lock{ state->registry->mutex };
+
+        auto checked = checkRegistration();
+        if (!checked)
+        {
+            return checked.GetError();
+        }
+
+        registerIfAbsent();
+        if (state->filesystem || state->filesystemDisabled)
+        {
+            return ProviderInstallStatus::PreservedExisting;
+        }
+
+        state->filesystem = std::move(mounts);
+
+        return ProviderInstallStatus::Installed;
+    }
+
     Result<ServiceScope> ServiceScope::CreateRoot()
     {
         auto identity = detail::MakeScopeId(ServiceScopeKind::Runtime);

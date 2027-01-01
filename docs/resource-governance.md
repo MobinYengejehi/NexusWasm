@@ -59,7 +59,10 @@ allocating the native/Guest resource and retain the lease until that resource
 is actually released. Phase 13 implements `nexus.filesystem.descriptors`
 (one unit per live virtual file/directory descriptor, including preopens and
 excluding stdio), exposed via `FileSystemService::Descriptors()`. Other
-example service resources remain planned.
+example service resources remain planned. Phase 13.5 applies the same live
+descriptor accounting to native and routed filesystem handles. Native file
+growth and directory listing are separately bounded; they are not aggregate
+disk quotas. See [Native FileSystem](native-filesystem.md).
 
 ## Scope hierarchy
 

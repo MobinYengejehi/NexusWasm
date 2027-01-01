@@ -139,9 +139,9 @@ in-process failure containment, see [Concurrency Safety](concurrency-safety.md)
 and [Host Executors](host-executors.md). Production interruption and true
 shared-memory safety remain gated on their respective phases.
 
-## Phase 13 filesystem boundary
+## Phases 13–13.5 filesystem boundary
 
-Commands receive only explicitly mounted virtual directories. Each filesystem
+Commands receive only explicitly configured or inherited virtual directories. Each filesystem
 operation is dispatched through the command Instance's ServiceScope, then
 checked against virtual descriptor rights and mount authority. Guest pointers
 are validated and converted to owned data at the Preview 1 adapter. Virtual
@@ -150,8 +150,17 @@ failed open or command teardown, including traps. The built-in memory provider
 rejects parent traversal, absolute paths and ambiguous portable path syntax,
 has no symlinks, and bounds logical bytes, nodes, file size and tree depth.
 
-The provider interface is for trusted Host code; a native or engine VFS must
-itself enforce directory-handle containment and safe concurrency. No native
-directory backend is built in yet. Native path-prefix checks alone cannot
-protect against symlink/reparse or TOCTOU escapes. For details and limitations,
-see [Filesystem Service + VFS](filesystem.md).
+The provider interface is for trusted Host code. Built-in native Windows/Linux
+backends use handle-relative operations and reject symlinks/reparse points,
+cross-volume/mount traversal, hard-linked files and special objects; there is
+no string-prefix sandbox. Route hooks execute as trusted Host code, before
+strict normalization of the selected relative path. Descriptor rights only
+narrow. A disabled ancestor blocks explicit command mounts as well.
+
+The root must be selected by the Host and its disk namespace protected from
+untrusted local processes or overlapping writable exports. Native providers
+do not claim containment against a privileged external writer moving
+already-open directories out of the granted tree or replacing the Host's
+trusted mount namespace. Service restrictions are not a disk quota. See
+[Native FileSystem](native-filesystem.md) for the threat model and limitations,
+and [Filesystem Service + VFS](filesystem.md) for the WASI and service boundary.

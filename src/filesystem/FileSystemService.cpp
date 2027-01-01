@@ -23,15 +23,4 @@ namespace nexus
     {
         return std::vector<std::string>(std::begin(detail::FsOperationNames), std::end(detail::FsOperationNames));
     }
-
-    Result<void> FileSystemService::Register(const ServiceScope& runtime)
-    {
-        auto result = runtime.RegisterService({ Id(), Version(), Operations() });
-        if (!result)
-        {
-            return result.GetError();
-        }
-
-        return runtime.RegisterFrontend(Id(), WasiPreview1Frontend());
-    }
 }

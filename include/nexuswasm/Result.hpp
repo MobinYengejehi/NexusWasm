@@ -72,7 +72,7 @@ namespace nexus
         }
 
         [[nodiscard]]
-        const Error& GetError() const &
+        const Error& GetError() const&
         {
             assert(!HasValue());
             return *std::get_if<Error>(&m_vStorage);
@@ -123,7 +123,7 @@ namespace nexus
         }
 
         [[nodiscard]]
-        const Error& GetError() const &
+        const Error& GetError() const&
         {
             assert(!HasValue());
             return *std::get_if<Error>(&m_vStorage);

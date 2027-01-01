@@ -241,6 +241,48 @@ namespace nexus::detail
             return path;
         }
 
+        Result<FileSystemRoute> SelectPath(
+            const std::shared_ptr<IFileSystemProvider>& source,
+            const FileSystemPathRequest&                request
+        )
+        {
+            // Alias hooks may interpret special syntax, but never receive NUL
+            // or an unbounded Guest path. Strict path validation follows routing.
+            if (
+                request.path.empty() ||
+                request.path.size() > MaxFsPath ||
+                request.path.find('\0') != std::string_view::npos
+            )
+            {
+                return Fail(ErrorCode::FileSystemInvalidPath);
+            }
+
+            auto route = source->RoutePath(request);
+            if (!route)
+            {
+                return route.GetError();
+            }
+            if (!route.Value().directory)
+            {
+                return Fail(ErrorCode::FileSystemBadDescriptor);
+            }
+
+            auto path = SafePath(route.Value().path);
+            if (!path)
+            {
+                return path.GetError();
+            }
+
+            route.Value().path = std::move(path).Value();
+
+            if (!route.Value().provider)
+            {
+                route.Value().provider = source;
+            }
+
+            return route;
+        }
+
         Result<ServicePayload> StatReply(const FileSystemStat& info)
         {
             if (!ValidKind(info.kind))
@@ -251,8 +293,8 @@ namespace nexus::detail
             ServicePayload response;
             response.reserve(64);
 
-            // Wire stat record is fixed-size LE, with synthetic zero times.
-            Put(response, 0, 8);
+            // Wire stat record remains the fixed-size Preview 1 layout.
+            Put(response, info.device, 8);
             Put(response, info.inode, 8);
 
             Put(response, Type(info.kind), 8);
@@ -260,9 +302,9 @@ namespace nexus::detail
 
             Put(response, info.size, 8);
 
-            Put(response, 0, 8);
-            Put(response, 0, 8);
-            Put(response, 0, 8);
+            Put(response, info.accessTimeNs, 8);
+            Put(response, info.modificationTimeNs, 8);
+            Put(response, info.changeTimeNs, 8);
 
             return response;
         }
@@ -270,9 +312,42 @@ namespace nexus::detail
 
     Result<std::shared_ptr<FileSystemSession>> FileSystemSession::Create(
         const ServiceScope&       scope,
-        const WasiCommandOptions& options
+        const WasiCommandOptions& requested
     )
     {
+        auto identity = scope.Identity();
+        if (!identity)
+        {
+            return identity.GetError();
+        }
+
+        auto binding = FileSystemService::Resolve(scope);
+        if (!binding)
+        {
+            return binding.GetError();
+        }
+
+        auto options = requested;
+        auto mountScope = identity.Value();
+
+        if (binding.Value().disabled)
+        {
+            if (!options.mounts.empty())
+            {
+                return Denied();
+            }
+        }
+        else if (
+            options.mounts.empty() &&
+            options.inheritFileSystem &&
+            binding.Value().discoveryAllowed &&
+            binding.Value().owner
+        )
+        {
+            options.mounts = std::move(binding.Value().mounts);
+            mountScope = *binding.Value().owner;
+        }
+
         if (
             options.mounts.size() > 64 ||
             options.maxFileDescriptors > 4096 ||
@@ -295,7 +370,7 @@ namespace nexus::detail
             }
         }
 
-        auto session = std::shared_ptr<FileSystemSession>(new FileSystemSession(scope, options));
+        auto session = std::shared_ptr<FileSystemSession>(new FileSystemSession(scope, options, mountScope));
         if (options.mounts.empty())
         {
             return session;
@@ -335,6 +410,7 @@ namespace nexus::detail
 
             Descriptor descriptor;
             descriptor.mount = i;
+            descriptor.provider = mount.provider;
             descriptor.kind = FileSystemNodeKind::Directory;
             descriptor.rights = rights & DirectoryRights;
             descriptor.inheriting = rights;
@@ -454,13 +530,36 @@ namespace nexus::detail
         }
 
         auto& fd = found->second;
-        auto& provider = *m_mounts[fd.mount].provider;
+        auto& provider = *fd.provider;
 
         const auto has = [&fd](std::uint64_t rights)
         {
             return (fd.rights & rights) == rights;
         };
         const auto budget = context.effectivePolicy.maxResponseBytes;
+        const auto route = [&](
+            Descriptor&             descriptor,
+            std::string_view        path,
+            FileSystemPathOperation operation,
+            FileSystemOpenOptions   options = {},
+            std::uint64_t           rights = 0,
+            std::uint64_t           inheriting = 0
+        )
+        {
+            return SelectPath(
+                descriptor.provider,
+                {
+                    context,
+                    m_mountScope,
+                    operation,
+                    descriptor.node,
+                    path,
+                    options,
+                    rights,
+                    inheriting
+                }
+            );
+        };
 
         ServicePayload reply;
 
@@ -579,11 +678,29 @@ namespace nexus::detail
                 return Invalid();
             }
 
-            auto path = SafePath(request.path);
-            if (!path)
+            const FileSystemOpenOptions options{
+                create, (oflags & 4u) != 0, trunc, (oflags & 2u) != 0,
+                (request.a & Read) != 0, (oflags & 2u) == 0 && (request.a & Write) != 0
+            };
+
+            auto selected = route(fd, request.path, FileSystemPathOperation::Open, options, request.a, request.b);
+            if (!selected)
             {
-                return path.GetError();
+                return selected.GetError();
             }
+
+            const auto& target = selected.Value();
+            if (
+                (options.read && !target.rights.read) ||
+                (options.write && !target.rights.write) ||
+                (create && !target.rights.create) ||
+                (trunc && !target.rights.write)
+            )
+            {
+                return Denied();
+            }
+
+            const auto routeRights = Rights(target.rights);
 
             if (budget < 4)
             {
@@ -594,8 +711,9 @@ namespace nexus::detail
 
             Descriptor next;
             next.mount = fd.mount;
-            next.rights = request.a;
-            next.inheriting = request.b;
+            next.provider = target.provider;
+            next.rights = request.a & routeRights;
+            next.inheriting = request.b & routeRights;
             next.flags = static_cast<std::uint32_t>(fdflags);
 
             auto id = AddDescriptor(std::move(next)); // reserve before side effects
@@ -620,12 +738,7 @@ namespace nexus::detail
                 }
             } rollback{ m_descriptors, id.Value() };
 
-            const FileSystemOpenOptions options{
-                create, (oflags & 4u) != 0, trunc, (oflags & 2u) != 0,
-                (request.a & Read) != 0, (oflags & 2u) == 0 && (request.a & Write) != 0
-            };
-
-            auto node = provider.Open(fd.node, path.Value(), options);
+            auto node = target.provider->Open(target.directory, target.path, options);
             if (!node)
             {
                 return node.GetError();
@@ -635,7 +748,7 @@ namespace nexus::detail
                 return Fail(ErrorCode::ServiceProviderFailed);
             }
 
-            auto info = provider.Stat(node.Value());
+            auto info = target.provider->Stat(node.Value());
             if (!info)
             {
                 return info.GetError();
@@ -840,6 +953,7 @@ namespace nexus::detail
             }
 
             auto node = fd.node;
+            auto backend = fd.provider;
             if (op == FsOp::PathStat)
             {
                 if (!directory())
@@ -851,13 +965,15 @@ namespace nexus::detail
                     return Invalid();
                 }
 
-                auto path = SafePath(request.path);
-                if (!path)
+                auto selected = route(fd, request.path, FileSystemPathOperation::Stat);
+                if (!selected)
                 {
-                    return path.GetError();
+                    return selected.GetError();
                 }
 
-                auto opened = provider.Open(fd.node, path.Value(), {});
+                backend = selected.Value().provider;
+
+                auto opened = backend->Open(selected.Value().directory, selected.Value().path, {});
                 if (!opened)
                 {
                     return opened.GetError();
@@ -870,7 +986,7 @@ namespace nexus::detail
                 node = std::move(opened).Value();
             }
 
-            auto info = provider.Stat(node);
+            auto info = backend->Stat(node);
             if (!info)
             {
                 return info.GetError();
@@ -988,19 +1104,43 @@ namespace nexus::detail
                 return Denied();
             }
 
-            auto path = SafePath(request.path);
-            if (!path)
+            const auto action = (
+                op == FsOp::Mkdir ? FileSystemPathOperation::MakeDirectory :
+                op == FsOp::Unlink ? FileSystemPathOperation::Unlink :
+                op == FsOp::Rmdir ? FileSystemPathOperation::RemoveDir :
+                FileSystemPathOperation::RenameSource
+            );
+
+            auto selected = route(fd, request.path, action);
+            if (!selected)
             {
-                return path.GetError();
+                return selected.GetError();
             }
+
+            const auto& source = selected.Value();
 
             if (op == FsOp::Mkdir)
             {
-                return done(provider.MakeDirectory(fd.node, path.Value()));
+                if (!source.rights.create)
+                {
+                    return Denied();
+                }
+
+                return done(source.provider->MakeDirectory(source.directory, source.path));
             }
             if (op != FsOp::Rename)
             {
-                return done(provider.Remove(fd.node, path.Value(), op == FsOp::Rmdir));
+                if (!source.rights.remove)
+                {
+                    return Denied();
+                }
+
+                return done(source.provider->Remove(source.directory, source.path, op == FsOp::Rmdir));
+            }
+
+            if (!source.rights.rename)
+            {
+                return Denied();
             }
 
             auto target = m_descriptors.find(request.other);
@@ -1021,13 +1161,24 @@ namespace nexus::detail
                 return Denied();
             }
 
-            auto targetPath = SafePath(request.target);
-            if (!targetPath)
+            auto destination = route(target->second, request.target, FileSystemPathOperation::RenameTarget);
+            if (!destination)
             {
-                return targetPath.GetError();
+                return destination.GetError();
             }
 
-            return done(provider.Rename(fd.node, path.Value(), target->second.node, targetPath.Value()));
+            const auto& to = destination.Value();
+            if (!to.rights.rename)
+            {
+                return Denied();
+            }
+
+            if (source.provider != to.provider)
+            {
+                return Fail(ErrorCode::FileSystemCrossMount);
+            }
+
+            return done(source.provider->Rename(source.directory, source.path, to.directory, to.path));
         }
         case FsOp::Count:
             break;

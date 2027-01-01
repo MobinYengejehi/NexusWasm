@@ -50,6 +50,8 @@ namespace nexus::detail
         {
             std::size_t mount = 0;
 
+            std::shared_ptr<IFileSystemProvider> provider;
+
             FileSystemNodePtr  node;
             FileSystemNodeKind kind = FileSystemNodeKind::RegularFile;
 
@@ -63,8 +65,9 @@ namespace nexus::detail
             ResourceReservation lease;
         };
 
-        explicit FileSystemSession(ServiceScope scope, const WasiCommandOptions& options):
+        explicit FileSystemSession(ServiceScope scope, const WasiCommandOptions& options, ServiceScopeId mountScope):
             m_scope(std::move(scope)),
+            m_mountScope(mountScope),
             m_mounts(options.mounts),
             m_limit(options.maxFileDescriptors)
         {}
@@ -72,7 +75,8 @@ namespace nexus::detail
         Result<ServicePayload> Process(const RequestContext& context, const ServicePayload& payload);
         Result<std::uint32_t>  AddDescriptor(Descriptor descriptor);
 
-        ServiceScope m_scope;
+        ServiceScope   m_scope;
+        ServiceScopeId m_mountScope;
 
         std::vector<FileSystemMount> m_mounts;
 

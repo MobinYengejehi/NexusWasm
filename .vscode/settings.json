@@ -18,8 +18,13 @@
   "terminal.integrated.defaultProfile.windows": "NexusWasm MSVC x64",
 
   "cSpell.words": [
+    "ctim",
+    "FARPROC",
     "Iovecs",
     "NEXUSWASM",
+    "NTAPI",
+    "ntdll",
+    "NTSTATUS",
     "PROPE",
     "Wasi",
     "WASMTIME"

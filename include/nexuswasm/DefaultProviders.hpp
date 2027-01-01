@@ -10,6 +10,7 @@
 
 #include <nexuswasm/Export.hpp>
 #include <nexuswasm/WasiServices.hpp>
+#include <nexuswasm/FileSystemService.hpp>
 
 namespace nexus
 {
@@ -33,6 +34,10 @@ namespace nexus
         // environment or command line implicitly.
         std::vector<std::string> arguments;
         WasiEnvironment          environment;
+
+        // Root-only bounded memory VFS; no capability is granted implicitly.
+        bool                   installFileSystem = true;
+        MemoryFileSystemLimits fileSystemLimits{};
     };
 
     struct DefaultProviderEntry final
@@ -77,7 +82,8 @@ namespace nexus
     };
 
     // Installs standard-library-backed providers at the Runtime scope only.
-    // RegisterWasiServices(runtime) must be called first. Existing Runtime
+    // RegisterWasiServices(runtime) must be called first for standard services.
+    // The filesystem default registers its own v1 service. Existing Runtime
     // providers are preserved, and no capability is granted by this helper.
     [[nodiscard]]
     NEXUSWASM_API Result<DefaultProviderReport> DefineDefaultProviders(

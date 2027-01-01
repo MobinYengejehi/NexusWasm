@@ -239,7 +239,7 @@ See [NEXUS_WASM](docs/nexus-wasm-inline.md).
 
 ## Host services
 
-### 🚧 13 — Filesystem Service + VFS
+### ✅ 13 — Filesystem Service + VFS
 
 Support WASI filesystem frontends with replaceable providers and virtual mounts.
 
@@ -257,13 +257,32 @@ Support WASI filesystem frontends with replaceable providers and virtual mounts.
   quotas and bounded tree depth. Custom engine VFS providers can implement the
   same trusted interface.
 - **13-E — Acceptance:** provider, WAT and real WASI SDK C++ guest tests;
-  maintainer Windows acceptance pending.
-- **13-F — Follow-on:** secure native-directory provider (handle-relative
-  containment, symlink/reparse and TOCTOU policy), higher Preview 1 coverage,
-  stable directory snapshots if needed, native-async filesystem I/O and
-  scheduler integration. WASI 0.2/0.3 remain independent compatibility phases.
+  maintainer reviewed, applied and pushed the baseline.
+- **13-F — Follow-on:** native providers and scope inheritance move to Phase 13.5;
+  fuller Preview 1 coverage, stable snapshots if needed, native-async I/O and
+  WASI 0.2/0.3 remain separate follow-on work.
 
 See [Filesystem Service + VFS](docs/filesystem.md).
+
+### 🚧 13.5 — Native FileSystem + Hierarchical VFS + Extensible Path Policy
+
+- Built-in native directory providers for Windows and Linux; explicit pre-opened
+  roots, handle-relative traversal, fail-closed link/reparse/mount policy.
+- Runtime's optional bounded memory default, nearest configured scope mount
+  table (Runtime → Realm → Program → command Instance), explicit command
+  overrides and ancestor disable barrier. No implicit capability.
+- Extensible `NativeFileSystem::ResolvePath` / `AuthorizePath` hooks for
+  resource-specific paths such as `:accounts/meta.xml`, caller-scope policies,
+  one-hop approved provider routing and monotonic descriptor authority.
+- Actual native metadata, persistent I/O, bounded file growth/listing, retained
+  handles and serialized Nexus native operations. Total disk quotas and async
+  disk I/O remain follow-on: use Host/OS storage quotas now.
+- Real WASI SDK C++ guest, scope/ACL, path escape, link, descriptor lifecycle
+  and concurrent append tests. Maintainer Windows runtime acceptance pending.
+- No separate ExecutionDomain scope exists yet; it uses the Program scope.
+  Ordinary module-graph instantiation is not a WASI command runner.
+
+See [Native FileSystem](docs/native-filesystem.md) for API and security limits.
 
 ### ⏳ 14 — Network Service + Poll Service
 
